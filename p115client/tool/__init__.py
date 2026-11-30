@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # encoding: utf-8
 
-from ..util import *
+from ..util import _load_all_sub_modules
+_load_all_sub_modules()
 
 if False:
     from .attr import *
@@ -21,19 +22,5 @@ if False:
     from .updatedb import *
     from .upload import *
     from .xys import *
-
-from importlib import import_module
-from pathlib import Path
-
-ns = globals()
-__all__: list[str] = []
-module_prefix = __name__ + "."
-for path in Path(__path__[0]).glob("*.py"):
-    if path.name.startswith(("_", "#")):
-        continue
-    module = import_module(module_prefix + path.stem)
-    __all__.extend(module.__all__)
-    for attr in module.__all__:
-        ns[attr] = getattr(module, attr)
 
 # TODO: 各种接口，除了能接受 id、pickcode、path、sha1，最好也能接受 attr（mapping）

@@ -129,6 +129,38 @@ class SharePayload(TypedDict):
     receive_code: NotRequired[None | str]
 
 
+def _load_all_sub_modules():
+    from importlib import import_module
+    from importlib.machinery import all_suffixes
+    from pathlib import Path
+    from sys import _getframe
+
+    f_globals = _getframe(1).f_globals
+    __path__ = f_globals["__path__"]
+    if isinstance(__path__, str):
+        ppath = Path(__path__)
+    else:
+        ppath = Path(__path__[0])
+    if ppath.is_file():
+        ppath = ppath.parent
+
+    module_prefix = f_globals["__name__"] + "."
+    __all__ = f_globals.setdefault("__all__", [])
+    for path in ppath.iterdir():
+        if path.name.startswith("_") or not path.stem.isidentifier():
+            continue
+        if path.is_file() and path.suffix not in all_suffixes():
+            continue
+        module = import_module(module_prefix + path.stem)
+        module_all = getattr(module, "__all__", None)
+        if module_all is None:
+            module_all = [n for n in dir(module) if not n.startswith("_")]
+        if module_all:
+            __all__.extend(module_all)
+            for attr in module_all:
+                f_globals[attr] = getattr(module, attr)
+
+
 def complete_url(
     path: str | Callable[[], str] = "", 
     /, 

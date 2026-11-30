@@ -42,8 +42,8 @@ from yarl import URL
 from ..client import check_response, P115Client, P115OpenClient
 from ..exception import P115BadFile
 from ..type import P115URL
-from ..tool import load_final_image
-from ..util import unescape_115_charref
+from ..util import load_final_image, unescape_115_charref
+
 from .attr import normalize_attr_simple
 from .edit import makedir
 from .iterdir import iterdir, iter_files, iter_files_skim
