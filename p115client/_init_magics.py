@@ -3,19 +3,22 @@
 
 __all__ = [
     "attr", "ancestors", "path", "listdir", "search", "dictdir", 
-    "pic_url", "url", "m3u8", "music", 
+    "pic_url", "url", "m3u8", "music", "video", 
 ]
 
 from argparse import ArgumentParser
 from collections.abc import Callable
 from functools import partial
 from itertools import islice
+from json import dumps
+from operator import itemgetter
 from os import environ
 from platform import system
 from shlex import split as shlex_split
 from subprocess import check_call, check_output, CalledProcessError, PIPE
 
 from .client import P115Client
+from .exception import P115OSError
 from .tool import get_id
 from .util import is_valid_id, is_valid_pickcode
 
@@ -87,6 +90,7 @@ def listdir(client: P115Client, argv: str | list[str]):
     parser = ArgumentParser(prog="罗列目录，获取名字")
     parser.add_argument("value", nargs="?", default=0, help="取值，id、pickcode 或 path")
     parser.add_argument("-r", "--refresh", action="store_true", help="是否刷新")
+    parser.add_argument("-f", "--full-path", action="store_true", help="显示完整路径")
 
     if isinstance(argv, str):
         argv = shlex_split(argv)
@@ -95,9 +99,10 @@ def listdir(client: P115Client, argv: str | list[str]):
     except SystemExit:
         return
 
-    id = get_id(client, value=args.value)
+    id = get_id(client, value=args.value, ensure_file=False)
+    getval = itemgetter(("name", "path")[args.full_path])
     for a in client.fs.readdir(id, refresh=args.refresh):
-        print(a["name"]+"/"[:a["is_dir"]], flush=True)
+        print(getval(a)+"/"[:a["is_dir"]], flush=True)
 
 
 def dictdir(client: P115Client, argv: str | list[str]):
@@ -112,7 +117,7 @@ def dictdir(client: P115Client, argv: str | list[str]):
     except SystemExit:
         return
 
-    id = get_id(client, value=args.value)
+    id = get_id(client, value=args.value, ensure_file=False)
     for a in client.fs.readdir(id, refresh=args.refresh):
         print(a["id"], a["name"]+"/"[:a["is_dir"]], flush=True)
 
@@ -222,7 +227,7 @@ def url(client: P115Client, argv: str | list[str]):
     parser.add_argument("-s", "--share-code", help="分享码")
     parser.add_argument("-r", "--receive-code", default="", help="提取码，也就是分享密码")
     parser.add_argument("-u", "--user-agent", default="", help="请求头中的 User-Agent")
-    parser.add_argument("-a", "--app", default="web", help="使用指定 app（设备）的接口")
+    parser.add_argument("-a", "--app", default="os_windows", help="使用指定 app（设备）的接口")
 
     if isinstance(argv, str):
         argv = shlex_split(argv)
@@ -248,7 +253,7 @@ def url(client: P115Client, argv: str | list[str]):
             user_agent=user_agent, 
             app=app, 
         )
-        print(url, "#value=", value, sep="")
+        print(url, "#value=", value, "&headers=", dumps(url["headers"], separators=(",", ":")), sep="")
 
 
 def m3u8(client: P115Client, argv: str | list[str]):
@@ -298,6 +303,29 @@ def m3u8(client: P115Client, argv: str | list[str]):
 def music(client: P115Client, argv: str | list[str]):
     parser = ArgumentParser(prog="批量获取音乐播放链接")
     parser.add_argument("values", metavar="value", nargs="+", help="取值，id、pickcode 或 path")
+    parser.add_argument("-a", "--app", default="web", help="使用指定 app（设备）的接口")
+
+    if isinstance(argv, str):
+        argv = shlex_split(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit:
+        return
+
+    app = args.app
+    get_url = client.download_url_music
+    for value in args.values:
+        id = get_id(client, value=value)
+        try:
+            url = get_url(id, app=app)
+        except P115OSError:
+            continue
+        print(url + f"&id={id}")
+
+
+def video(client: P115Client, argv: str | list[str]):
+    parser = ArgumentParser(prog="批量获取音乐播放链接")
+    parser.add_argument("values", metavar="value", nargs="+", help="取值，id、pickcode 或 path")
     parser.add_argument("-u", "--user-agent", default="", help="请求头中的 User-Agent")
     parser.add_argument("-a", "--app", default="android", help="使用指定 app（设备）的接口")
 
@@ -308,17 +336,16 @@ def music(client: P115Client, argv: str | list[str]):
     except SystemExit:
         return
 
+    user_agent = args.user_agent
     app = args.app
-    if app in ("", "web", "desktop", "aps"):
-        fs_music: Callable = partial(client.fs_music, headers={"user-agent": args.user_agent})
-    else:
-        fs_music = partial(client.fs_music_app, app=app)
-
+    get_url = client.download_url
     for value in args.values:
         id = get_id(client, value=value)
-        resp = fs_music(id)
-        if resp["state"]:
-            print(resp["url"] + f"&id={id}")
+        try:
+            url = get_url(id, app=app, is_video=True, user_agent=user_agent)
+        except P115OSError:
+            continue
+        print(url + f"&id={id}")
 
 
 open_m3u8: Callable

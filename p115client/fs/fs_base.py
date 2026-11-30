@@ -1832,8 +1832,9 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
     @abstractmethod
     def iterdir(
         self, 
-        id: int, 
+        id: int = 0, 
         /, 
+        *, 
         async_: Literal[False] = False, 
         **request_kwargs, 
     ) -> Iterable[MutableMapping]:
@@ -1842,8 +1843,9 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
     @abstractmethod
     def iterdir(
         self, 
-        id: int, 
+        id: int = 0, 
         /, 
+        *, 
         async_: Literal[True], 
         **request_kwargs, 
     ) -> AsyncIterable[MutableMapping]:
@@ -1851,8 +1853,9 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
     @abstractmethod
     def iterdir(
         self, 
-        id: int, 
+        id: int = 0, 
         /, 
+        *, 
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> Iterable[MutableMapping] | AsyncIterable[MutableMapping]:

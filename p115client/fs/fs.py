@@ -433,8 +433,9 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
     @overload
     def iterdir(
         self, 
-        id: int, 
+        id: int = -1, 
         /, 
+        *, 
         async_: Literal[False] = False, 
         **request_kwargs, 
     ) -> Iterator[dict]:
@@ -442,24 +443,27 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
     @overload
     def iterdir(
         self, 
-        id: int, 
+        id: int = -1, 
         /, 
+        *, 
         async_: Literal[True], 
         **request_kwargs, 
     ) -> AsyncIterator[dict]:
         ...
     def iterdir(
         self, 
-        id: int, 
+        id: int = -1, 
         /, 
+        *, 
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> Iterator[dict] | AsyncIterator[dict]:
         return iterdir(
             self.client, 
-            id, 
+            self.id if id < 0 else id, 
             normalize_attr=normalize_attr_simple, 
             id_to_dirnode=self.id_to_dirnode, 
+            hold_top=True, 
             async_=async_, 
             **request_kwargs, 
         )

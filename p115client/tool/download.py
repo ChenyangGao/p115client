@@ -68,6 +68,7 @@ def get_url(
     receive_code: str = "", 
     cid: int = 0, 
     user_agent: str = "", 
+    is_video: bool = False, 
     is_posixpath: bool = False, 
     refresh: bool = False, 
     id_to_dirnode: EllipsisType | MutableMapping[int, tuple[str, int]] | None = None, 
@@ -87,6 +88,7 @@ def get_url(
     receive_code: str = "", 
     cid: int = 0, 
     user_agent: str = "", 
+    is_video: bool = False, 
     is_posixpath: bool = False, 
     refresh: bool = False, 
     id_to_dirnode: EllipsisType | MutableMapping[int, tuple[str, int]] | None = None, 
@@ -105,6 +107,7 @@ def get_url(
     receive_code: str = "", 
     cid: int = 0, 
     user_agent: str = "", 
+    is_video: bool = False, 
     is_posixpath: bool = False, 
     refresh: bool = False, 
     id_to_dirnode: EllipsisType | MutableMapping[int, tuple[str, int]] | None = None, 
@@ -127,6 +130,7 @@ def get_url(
     :param receive_code: 接收码
     :param cid: 文件所在目录，用于辅助判断
     :param user_agent: 下载链接的请求头中的 User-Agent
+    :param is_video: 是否视为视频，若是会调用专门接口
     :param is_posixpath: 使用 posixpath，会把 "/" 转换为 "|"，因此解析的时候，会对 "|" 进行特别处理
     :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 `id_to_dirnode` 中获取
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典    
@@ -206,6 +210,18 @@ def get_url(
                 async_=async_, 
                 **request_kwargs, 
             )))
+            if is_video:
+                try:
+                    return (yield client.download_url(
+                        pickcode, 
+                        user_agent=user_agent, 
+                        is_video=True, 
+                        app=app, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    ))
+                except FileNotFoundError:
+                    pass
             if app:
                 return client.download_url(
                     pickcode, 

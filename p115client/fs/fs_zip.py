@@ -298,8 +298,9 @@ class P115ZipFileSystem(P115FileSystemBase[P115ZipPath]):
     @overload
     def iterdir(
         self, 
-        id: int, 
+        id: int = -1, 
         /, 
+        *, 
         async_: Literal[False] = False, 
         **request_kwargs, 
     ) -> Iterator[dict]:
@@ -307,21 +308,25 @@ class P115ZipFileSystem(P115FileSystemBase[P115ZipPath]):
     @overload
     def iterdir(
         self, 
-        id: int, 
+        id: int = -1, 
         /, 
+        *, 
         async_: Literal[True], 
         **request_kwargs, 
     ) -> AsyncIterator[dict]:
         ...
     def iterdir(
         self, 
-        id: int, 
+        id: int = -1, 
         /, 
+        *, 
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> Iterator[dict] | AsyncIterator[dict]:
         """迭代获取目录内直属的文件或目录的信息
         """
+        if id < 0:
+            id = self.id
         def gen_step():
             if not self.full_loaded:
                 yield self.load(locked=True, async_=async_, **request_kwargs)

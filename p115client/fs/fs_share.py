@@ -271,8 +271,9 @@ class P115ShareFileSystem(P115FileSystemBase):
     @overload
     def iterdir(
         self, 
-        id: int, 
+        id: int = -1, 
         /, 
+        *, 
         async_: Literal[False] = False, 
         **request_kwargs, 
     ) -> Iterator[MutableMapping]:
@@ -280,16 +281,18 @@ class P115ShareFileSystem(P115FileSystemBase):
     @overload
     def iterdir(
         self, 
-        id: int, 
+        id: int = -1, 
         /, 
+        *, 
         async_: Literal[True], 
         **request_kwargs, 
     ) -> AsyncIterator[MutableMapping]:
         ...
     def iterdir(
         self, 
-        id: int, 
+        id: int = -1, 
         /, 
+        *, 
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> Iterator[MutableMapping] | AsyncIterator[MutableMapping]:
@@ -297,7 +300,7 @@ class P115ShareFileSystem(P115FileSystemBase):
             self.client, 
             share_code=self.share_code, 
             receive_code=self.receive_code, 
-            cid=id, 
+            cid=self.id if id < 0 else id, 
             normalize_attr=normalize_attr_simple, 
             id_to_dirnode=self.id_to_dirnode, 
             async_=async_, 

@@ -146,7 +146,7 @@ def _load_all_sub_modules():
 
     module_prefix = f_globals["__name__"] + "."
     __all__ = f_globals.setdefault("__all__", [])
-    for path in ppath.iterdir():
+    for path in sorted(ppath.iterdir(), key=lambda a: a.is_dir()):
         if path.name.startswith("_") or not path.stem.isidentifier():
             continue
         if path.is_file() and path.suffix not in all_suffixes():
