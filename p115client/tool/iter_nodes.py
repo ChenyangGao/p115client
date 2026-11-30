@@ -194,6 +194,7 @@ def iter_nodes(
         else:
             escape = posix_escape_name
     escape = cast(None | Callable[[str], str], escape)
+    hold_top = hold_top and app != "label"
     def gen_step():
         top_id = int(payload.get("cid") or 0)
         with with_iter_next(fs_files_iter(

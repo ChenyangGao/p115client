@@ -44,7 +44,7 @@ from p115pickcode import is_valid_pickcode, to_id, to_pickcode
 from urllib3_future_request import request
 from yarl import URL
 
-from .const import _CACHE_DIR
+from .const import _CACHE_DIR, SSOENT_TO_APP
 
 
 URL_PATH_TRANSTAB: Final = {b: f"%{b:X}" for b in b"?#"}
@@ -174,6 +174,7 @@ def complete_url(
         base_url = base_url()
     if callable(app):
         app = app()
+    app = SSOENT_TO_APP.get(app, app)
     if callable(domain):
         domain = domain()
     # NOTE: 曾经有测试地址 https://f.115.com/storage/allfiles 和 https://n.115.com/storage/allfiles

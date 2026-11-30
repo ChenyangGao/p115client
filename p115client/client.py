@@ -970,6 +970,7 @@ class ClientRequestMixin:
                 pubkey = RSA.import_key(perm)
                 print(repr(pubkey))
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/login/getKey", base_url=base_url)
         request, request_kwargs = get_request(url=api, **request_kwargs)
         return request(async_=async_, **request_kwargs)
@@ -1224,6 +1225,7 @@ class ClientRequestMixin:
             - code: str = ""      💡 验证码识别结果，是数字 0-9 中取 4 个的排列
             - code_id: str = ""   💡 验证码 id
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/login/login", base_url=base_url)
         payload.setdefault("cipher_ver", 2)
         request, request_kwargs = get_request(
@@ -1272,6 +1274,7 @@ class ClientRequestMixin:
 
         :return: 图片的二进制数据（PNG 图片）
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/qrcode", base_url=base_url)
         if isinstance(payload, str):
             payload = {"uid": payload}
@@ -1508,6 +1511,7 @@ class ClientRequestMixin:
 
         :return: 接口返回值
         """
+        app = SSOENT_TO_APP.get(app, app)
         if app == "desktop":
             app = "web"
         elif app in ("windows", "mac", "linux"):
@@ -1610,6 +1614,7 @@ class ClientRequestMixin:
 
         GET https://qrcodeapi.115.com/api/1.0/{app}/1.0/token/
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/token/", base_url=base_url)
         request, request_kwargs = get_request(url=api, **request_kwargs)
         return request(async_=async_, **request_kwargs)
@@ -1811,6 +1816,7 @@ class ClientRequestMixin:
             - tpl: str = "login_from_two_step"
             - cv21: int = 2
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/code/sms/login", base_url=base_url)
         if not isinstance(payload, dict):
             payload = {"user_id": payload}
@@ -1861,6 +1867,7 @@ class ClientRequestMixin:
             - account: int | str 💡 账号或手机号
             - code: str 💡 短信验证码
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/login/vip", base_url=base_url)
         request, request_kwargs = get_request(
             url=api, method="POST", data=payload, **request_kwargs)
@@ -3679,7 +3686,7 @@ class P115OpenClient(ClientRequestMixin):
             - cid: int | str = 0 💡 目录 id。cid=-1 时，表示不返回列表任何内容
             - count_folders: 0 | 1 = <default>
             - date: str = <default> 💡 筛选日期
-            - fc: 0 | 1 = <default> 💡 只显示文件或目录。1:只显示目录 2:只显示文件
+            - fc: 0 | 1 | 2 = <default> 💡 只显示文件或目录。1:只显示目录 2:只显示文件
             - fc_mix: 0 | 1 = <default> 💡 是否目录和文件混合，如果为 0 则目录在前（目录置顶）
             - file_label: int | str = <default> 💡 标签 id
             - gte_day: str 💡 搜索结果匹配的开始时间；格式：YYYY-MM-DD
@@ -5795,6 +5802,7 @@ class P115Client(P115OpenClient):
             - aid: int | str 💡 助愿的 id
             - to_cid: int = <default> 💡 助愿中的分享链接转存到你的网盘中目录的 id
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/adopt", base_url=base_url)
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
@@ -5842,6 +5850,7 @@ class P115Client(P115OpenClient):
             - images: int | str = <default> 💡 图片文件在你的网盘的 id，多个用逗号 "," 隔开
             - file_ids: int | str = <default> 💡 文件在你的网盘的 id，多个用逗号 "," 隔开
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/aid_desire", base_url=base_url)
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
@@ -5886,6 +5895,7 @@ class P115Client(P115OpenClient):
         :payload:
             - ids: int | str 💡 助愿的 id，多个用逗号 "," 隔开
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/del_aid_desire", base_url=base_url)
         if isinstance(payload, (int, str)):
             payload = {"ids": payload}
@@ -5936,6 +5946,7 @@ class P115Client(P115OpenClient):
             - limit: int = 10 💡 分页大小
             - sort: int | str = <default> 💡 排序
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/desire_aid_list", base_url=base_url)
         if isinstance(payload, str):
             payload = {"id": payload}
@@ -5977,6 +5988,7 @@ class P115Client(P115OpenClient):
 
         GET https://act.115.com/api/1.0/{app}/1.0/act2024xys/get_act_info
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/get_act_info", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -6021,6 +6033,7 @@ class P115Client(P115OpenClient):
         :payload:
             - id: str 💡 许愿的 id
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/get_desire_info", base_url=base_url)
         if isinstance(payload, str):
             payload = {"id": payload}
@@ -6061,6 +6074,7 @@ class P115Client(P115OpenClient):
 
         GET https://act.115.com/api/1.0/{app}/1.0/act2024xys/home_list
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/home_list", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -6113,6 +6127,7 @@ class P115Client(P115OpenClient):
             - page: int = 1   💡 第几页
             - limit: int = 10 💡 分页大小
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/my_aid_desire", base_url=base_url)
         if isinstance(payload, (int, str)):
             payload = {"type": payload}
@@ -6168,6 +6183,7 @@ class P115Client(P115OpenClient):
             - page: int = 1   💡 第几页
             - limit: int = 10 💡 分页大小
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/my_desire", base_url=base_url)
         if isinstance(payload, (int, str)):
             payload = {"type": payload}
@@ -6217,6 +6233,7 @@ class P115Client(P115OpenClient):
             - rewardSpace: int = 5 💡 奖励容量，单位是 GB
             - images: int | str = <default> 💡 图片文件在你的网盘的 id，多个用逗号 "," 隔开
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/wish", base_url=base_url)
         if isinstance(payload, str):
             payload = {"content": payload}
@@ -6264,6 +6281,7 @@ class P115Client(P115OpenClient):
         :payload:
             - ids: str 💡 许愿的 id，多个用逗号 "," 隔开
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/act2024xys/del_wish", base_url=base_url)
         if isinstance(payload, str):
             payload = {"ids": payload}
@@ -6420,7 +6438,7 @@ class P115Client(P115OpenClient):
         if not isinstance(payload, dict):
             payload = {"id": payload}
         request_kwargs.setdefault("parse", False)
-        return self.request(url=api, async_=async_, **request_kwargs)
+        return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
     def captcha_verify(
@@ -7885,6 +7903,7 @@ class P115Client(P115OpenClient):
             - form[maps][0][mid]: str = <default>
             - ...
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/diary/add", base_url)
         now = int(time())
         if isinstance(payload, str):
@@ -7937,6 +7956,7 @@ class P115Client(P115OpenClient):
         :payload:
             - diary_id: int | str 💡 日记 id
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/diary/delete", base_url)
         if isinstance(payload, (int, str)):
             payload = {"diary_id": payload}
@@ -7984,6 +8004,7 @@ class P115Client(P115OpenClient):
             - diary_id: int | str 💡 日记 id
             - format: str = html
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/diary/detail", base_url)
         if isinstance(payload, (int, str)):
             payload = {"diary_id": payload}
@@ -8031,6 +8052,7 @@ class P115Client(P115OpenClient):
             - diary_id: int | str 💡 日记 id
             - format: str = html
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/diarydetail", base_url)
         if isinstance(payload, (int, str)):
             payload = {"diary_id": payload}
@@ -8100,6 +8122,7 @@ class P115Client(P115OpenClient):
             - form[maps][0][mid]: str = <default>
             - ...
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/diary/edit", base_url)
         if isinstance(payload, dict):
             payload = dict(expand_payload(payload, prefix="form", enum_seq=True))
@@ -8142,6 +8165,7 @@ class P115Client(P115OpenClient):
 
         GET https://life.115.com/api/1.0/{app}/1.0/diary/get_diary_config
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/diary/get_diary_config", base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -8188,6 +8212,7 @@ class P115Client(P115OpenClient):
             - color: 0 | 1 = <default>
             - limit: int = <default> 💡 最多返回数量，⚠️ 这个参数似乎无效
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/diary/getlatesttags", base_url)
         if isinstance(payload, int):
             payload = {"limit": payload}
@@ -8241,6 +8266,7 @@ class P115Client(P115OpenClient):
             - tags[1]: str
             - ...
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/diary/gettagcolor", base_url)
         if not isinstance(payload, dict):
             if isinstance(payload, (list, tuple)):
@@ -8343,6 +8369,7 @@ class P115Client(P115OpenClient):
             - limit: int = <default> 💡 分页大小
             - display_list: 0 | 1 = <default>
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/diary/search", base_url)
         if isinstance(payload, str):
             payload = {"q": payload}
@@ -8395,6 +8422,7 @@ class P115Client(P115OpenClient):
             - tags[1]: str
             - ...
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/diary/settag", base_url)
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
@@ -9054,7 +9082,7 @@ class P115Client(P115OpenClient):
             - share_id: int | str = <default> 💡 共享 id
             - user_id: int = <default>
         """
-        if app in ("", "chrome"):
+        if app in ("", "chrome", "web", "desktop"):
             api = complete_url("/app/chrome/downurl", base_url)
             if isinstance(payload, str):
                 payload = {"pickcode": payload}
@@ -9063,6 +9091,7 @@ class P115Client(P115OpenClient):
             elif "pickcode" not in payload:
                 payload["pickcode"] = payload["pick_code"]
         elif app in ("os_windows", "os_mac", "os_linux", "windows", "mac", "linux"):
+            # NOTE: 只允许桌面端应用
             if not app.startswith("os_"):
                 app = "os_" + app
             api = complete_url("/2.0/ufile/downurl", base_url=base_url, app=app)
@@ -9146,7 +9175,13 @@ class P115Client(P115OpenClient):
         POST https://webapi.115.com/files/download
 
         .. note::
-            如果 ``method="GET"``，最大允许下载 200 MB 的文件，即使文件违规，或者 `aid=12`，也可以正常下载
+            如果 ``method="GET"``，最大允许下载 200 MB 的文件，如果是 ``method="POST"``(默认)，则不限
+
+        .. note::
+            即使文件违规，或者 ``aid=12``，也可以正常获取链接；但若已经永久删除，即 ``aid=120``，则不能获取链接，此时，若文件违规但 <=200MB，请用 ``client.download_url_web2``，若不违规，请用 ``client.download_url_app(app="os_windows")``
+
+        .. attention::
+            获取的链接和下载时要保持一致的 "User-Agent" 请求头，且获取时返回的 "Set-Cookie" 响应头要在下载时提供
 
         :payload:
             - pickcode: str
@@ -9243,6 +9278,9 @@ class P115Client(P115OpenClient):
 
         .. note::
             最大允许下载 200 MB 的文件，即使文件已被删除，也可以正常下载
+
+        .. attention::
+            获取的链接和下载时要保持一致的 "User-Agent" 请求头，且获取时返回的 "Set-Cookie" 响应头要在下载时提供
 
         :payload:
             - pickcode: str
@@ -16071,7 +16109,7 @@ class P115Client(P115OpenClient):
             - path: str
             - parent_id: int | str = 0
         """
-        if app in ("", "chrome"):
+        if app in ("", "chrome", "web", "desktop"):
             api = complete_url("/app/chrome/add_path", base_url)
         else:
             api = complete_url("/2.0/ufile/add_path", base_url=base_url, app=app)
@@ -18010,7 +18048,7 @@ class P115Client(P115OpenClient):
             - count_folders: 0 | 1 = <default> 💡 是否统计目录数，这样就会增加 "folder_count" 和 "file_count" 字段作为统计
             - date: str = <default> 💡 筛选日期，格式为 YYYY-MM-DD（或者 YYYY-MM 或者 YYYY 或者 时间戳（限定在当天）），最小单位是天，其次是月，具体可以看文件信息中的 "t" 字段的值
             - distance: int | str = <default>
-            - fc: 0 | 1 = <default> 💡 只显示文件或目录。1:只显示目录 2:只显示文件
+            - fc: 0 | 1 | 2 = <default> 💡 只显示文件或目录。1:只显示目录 2:只显示文件
             - fc_mix: 0 | 1 = <default> 💡 是否目录和文件混合，如果为 0 则目录在前（目录置顶）
             - file_label: int | str = <default> 💡 标签 id
             - gte_day: str 💡 搜索结果匹配的开始时间；格式：YYYY-MM-DD
@@ -18018,7 +18056,6 @@ class P115Client(P115OpenClient):
             - location: str = <default>
             - lte_day: str 💡 搜索结果匹配的结束时间；格式：YYYY-MM-DD
             - natsort: 0 | 1 = <default> 💡 是否执行自然排序(natural sorting)
-            - nf: 0 | 1 = <default> 💡 不要显示文件（即仅显示目录）
             - o: str = <default> 💡 用某字段排序
 
                 - "file_name": 文件名
@@ -18032,10 +18069,8 @@ class P115Client(P115OpenClient):
             - qid: int | str = <default>
             - resp_ver: int | str = <default>
             - search_value: str = "." 💡 搜索文本，可以是 sha1
-            - show_dir: 0 | 1 = 1 💡 是否显示目录
             - source: str = <default> 💡 来源
             - star: 0 | 1 = <default> 💡 是否打星标
-            - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
             - suffix: str = <default> 💡 文件后缀（扩展名），优先级高于 `type`
             - type: int = <default>   💡 文件类型
 
@@ -18125,7 +18160,7 @@ class P115Client(P115OpenClient):
             - cid: int | str = 0 💡 目录 id。cid=-1 时，表示不返回列表任何内容
             - count_folders: 0 | 1 = <default>
             - date: str = <default> 💡 筛选日期，格式为 YYYY-MM-DD（或者 YYYY-MM 或者 YYYY 或者 时间戳（限定在当天）），最小单位是天，其次是月，具体可以看文件信息中的 "t" 字段的值
-            - fc: 0 | 1 = <default> 💡 只显示文件或目录。1:只显示目录 2:只显示文件
+            - fc: 0 | 1 | 2 = <default> 💡 只显示文件或目录。1:只显示目录 2:只显示文件
             - fc_mix: 0 | 1 = <default> 💡 是否目录和文件混合，如果为 0 则目录在前（目录置顶）
             - file_label: int | str = <default> 💡 标签 id
             - gte_day: str 💡 搜索结果匹配的开始时间；格式：YYYY-MM-DD
@@ -18238,7 +18273,7 @@ class P115Client(P115OpenClient):
             - cid: int | str = 0 💡 目录 id。cid=-1 时，表示不返回列表任何内容
             - count_folders: 0 | 1 = <default>
             - date: str = <default> 💡 筛选日期，格式为 YYYY-MM-DD（或者 YYYY-MM 或者 YYYY 或者 时间戳（限定在当天）），最小单位是天，其次是月，具体可以看文件信息中的 "t" 字段的值
-            - fc: 0 | 1 = <default> 💡 只显示文件或目录。1:只显示目录 2:只显示文件
+            - fc: 0 | 1 | 2 = <default> 💡 只显示文件或目录。1:只显示目录 2:只显示文件
             - fc_mix: 0 | 1 = <default> 💡 是否目录和文件混合，如果为 0 则目录在前（目录置顶）
             - file_label: int | str = <default> 💡 标签 id（⚠️ 似乎不支持此参数）
             - gte_day: str 💡 搜索结果匹配的开始时间；格式：YYYY-MM-DD
@@ -19549,6 +19584,7 @@ class P115Client(P115OpenClient):
             - sha1: str
             - priority: int = 100 💡 优先级
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/trans_code/check_transcode_job", base_url=base_url)
         if isinstance(payload, str):
             payload = {"sha1": payload}
@@ -19598,6 +19634,7 @@ class P115Client(P115OpenClient):
         :payload:
             - delete_data: str 💡 JSON array，每条数据格式为 {"relation_id": str, "behavior_type": str}
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/life_batch_delete", base_url=base_url)
         if not isinstance(payload, dict):
             payload = {"delete_data": (b"[%s]" % b",".join(map(dumps, payload))).decode("utf-8")}
@@ -19951,6 +19988,7 @@ class P115Client(P115OpenClient):
         .. hint::
             app 可以是任意字符串，服务器并不做检查。其他可用 app="web" 的接口可能皆是如此
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/calendar/getoption", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -19989,6 +20027,7 @@ class P115Client(P115OpenClient):
 
         GET https://life.115.com/api/1.0/{app}/1.0/calendar/recent_operations_getoption
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/calendar/recent_operations_getoption", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -20041,6 +20080,7 @@ class P115Client(P115OpenClient):
             - del_notice_item: 0 | 1 = <default>
             - first_week: 0 | 1 = <default>
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/calendar/setoption", base_url=base_url)
         if isinstance(payload, dict):
             payload = {"locus": 1, "open_life": 1, **payload}
@@ -20097,6 +20137,7 @@ class P115Client(P115OpenClient):
             - del_notice_item: 0 | 1 = <default>
             - first_week: 0 | 1 = <default>
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/calendar/recent_operations_setoption", base_url=base_url)
         if isinstance(payload, dict):
             payload = {"locus": 1, "open_life": 1, **payload}
@@ -20148,6 +20189,7 @@ class P115Client(P115OpenClient):
             - holiday: 0 | 1 = <default>     💡 是否显示节假日
             - only_public: 0 | 1 = <default>
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/cdlist", base_url)
         if isinstance(payload, int):
             payload = {"end_time": payload}
@@ -20218,6 +20260,7 @@ class P115Client(P115OpenClient):
             - type[]: int = <default>
             - ...
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/imgload/get_pic_url", base_url=base_url)
         if isinstance(payload, str):
             payload = {"rs": payload}
@@ -20339,6 +20382,7 @@ class P115Client(P115OpenClient):
         :payload:
             - tab_type: 0 | 1 = <default>
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/life_clear_history", base_url=base_url)
         if isinstance(payload, int):
             payload = {"tab_type": payload}
@@ -20398,6 +20442,7 @@ class P115Client(P115OpenClient):
             - msg_note: 0 | 1 = <default>
             - option: 0 | 1 = <default>
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/glist", base_url)
         if isinstance(payload, int):
             payload = {"start": payload}
@@ -20449,6 +20494,7 @@ class P115Client(P115OpenClient):
             - show_note_cal: 0 | 1 = <default>
             - start_time: int = <default>
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/life_has_data", base_url=base_url)
         if isinstance(payload, int):
             payload = {"start_time": payload}
@@ -20592,6 +20638,7 @@ class P115Client(P115OpenClient):
             - total_count: int = <default> 💡 列表所有项数
             - type: int = <default> 💡 类型
         """
+        app = SSOENT_TO_APP.get(app, app)
         if app in ("", "desktop", "chrome", "aps"):
             app = "web"
         api = complete_url(f"/api/1.0/{app}/1.0/life/life_list", base_url=base_url)
@@ -20642,6 +20689,7 @@ class P115Client(P115OpenClient):
             - start: int = 0
             - limit: int = 1000
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/recent_browse", base_url=base_url)
         if isinstance(payload, int):
             payload = {"start": payload}
@@ -20718,6 +20766,7 @@ class P115Client(P115OpenClient):
             - start: int = 0
             - limit: int = 100 💡 最大值为 100
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/recent_operation_items", base_url=base_url)
         if isinstance(payload, str):
             payload = {"behavior_type": payload}
@@ -20775,6 +20824,7 @@ class P115Client(P115OpenClient):
                 - 2: 移动复制
                 - 3: 重命名
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/recent_operations", base_url=base_url)
         if isinstance(payload, int):
             payload = {"start": payload}
@@ -20822,6 +20872,7 @@ class P115Client(P115OpenClient):
         :payload:
             - tab_type: int = 0
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/recent_operations_clear", base_url=base_url)
         if isinstance(payload, int):
             payload = {"tab_type": payload}
@@ -20869,6 +20920,7 @@ class P115Client(P115OpenClient):
             - delete_data: str 💡 JSON array，每条数据格式为 {"relation_id": str, "behavior_type": str}
             - last_data: str = <default> 💡 需要经过 JSON序列化，格式为：{"last_time": int, "last_count": int, "total_count": int}
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/recent_operations_del", base_url=base_url)
         if not isinstance(payload, dict):
             payload = {"delete_data": (b"[%s]" % b",".join(map(dumps, payload))).decode("utf-8")}
@@ -20919,6 +20971,7 @@ class P115Client(P115OpenClient):
             - relation_id: int | str 💡 备忘、日程或日记的 id
             - type: int 💡 分类：2:备忘 3:日程 4:瞬间 5:日记
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/life/set_top", base_url)
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
@@ -21007,6 +21060,7 @@ class P115Client(P115OpenClient):
         :payload:
             - auth_id: int | str 💡 授权 id
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/user/getAppAuthDetail", base_url=base_url)
         if isinstance(payload, (int, str)):
             payload = {"auth_id": payload}
@@ -21047,6 +21101,7 @@ class P115Client(P115OpenClient):
 
         GET https://qrcodeapi.115.com/app/1.0/{app}/1.0/user/getAppAuthList
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/user/getAppAuthList", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -21091,6 +21146,7 @@ class P115Client(P115OpenClient):
         :payload:
             - auth_id: int | str 💡 授权 id
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/user/deauthApp", base_url=base_url)
         if isinstance(payload, (int, str)):
             payload = {"auth_id": payload}
@@ -21131,6 +21187,7 @@ class P115Client(P115OpenClient):
 
         GET https://qrcodeapi.115.com/app/1.0/{app}/1.0/check/sso
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/check/sso", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -21201,6 +21258,7 @@ class P115Client(P115OpenClient):
 
         GET https://qrcodeapi.115.com/app/1.0/{app}/1.0/login_log/login_devices
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/login_log/login_devices", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -21284,6 +21342,7 @@ class P115Client(P115OpenClient):
             - start: int = 0
             - limit: int = 100
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/login_log/log", base_url=base_url)
         payload = {"start": 0, "limit": 100, **payload}
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
@@ -21323,6 +21382,7 @@ class P115Client(P115OpenClient):
 
         GET https://qrcodeapi.115.com/app/1.0/{app}/1.0/login_log/login_online
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/login_log/login_online", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -21364,6 +21424,7 @@ class P115Client(P115OpenClient):
 
         GET https://passportapi.115.com/app/1.0/{app}/1.0/login/renewal
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/login/renewal", base_url=base_url)
         return self.request(url=api, method=method, async_=async_, **request_kwargs)
 
@@ -21449,6 +21510,7 @@ class P115Client(P115OpenClient):
         :payload:
             - id: int
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/two_step_trust/device_del", base_url=base_url)
         if not isinstance(payload, dict):
             payload = {"id": payload}
@@ -21497,6 +21559,7 @@ class P115Client(P115OpenClient):
             - id: int
             - device_name: str 💡 设备名
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/two_step_trust/device_edit", base_url=base_url)
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
@@ -21542,6 +21605,7 @@ class P115Client(P115OpenClient):
             - offset: int = 0
             - limit: int = 100
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/two_step_trust/device_list", base_url=base_url)
         if isinstance(payload, int):
             payload = {"offset": payload}
@@ -21591,6 +21655,7 @@ class P115Client(P115OpenClient):
             - device_name: str = <default>
             - os_ver: str = <default>
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/two_step_trust/device_trust", base_url=base_url)
         if not isinstance(payload, dict):
             payload = {"device_id": payload}
@@ -21602,7 +21667,7 @@ class P115Client(P115OpenClient):
     def logout(
         self, 
         /, 
-        app: None | str = "android", 
+        app: str = "android", 
         method: str = "POST", 
         base_url: str | Callable[[], str] = "https://qrcodeapi.115.com", 
         *, 
@@ -21614,7 +21679,7 @@ class P115Client(P115OpenClient):
     def logout(
         self, 
         /, 
-        app: None | str = "android", 
+        app: str = "android", 
         method: str = "POST", 
         base_url: str | Callable[[], str] = "https://qrcodeapi.115.com", 
         *, 
@@ -21625,7 +21690,7 @@ class P115Client(P115OpenClient):
     def logout(
         self, 
         /, 
-        app: None | str = "android", 
+        app: str = "android", 
         method: str = "POST", 
         base_url: str | Callable[[], str] = "https://qrcodeapi.115.com", 
         *, 
@@ -21639,6 +21704,7 @@ class P115Client(P115OpenClient):
         .. tip::
             无论指定什么 ``app``，都是退出当前 cookies 所对应的登录设备
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/logout/index", base_url=base_url)
         return self.request(api, method=method, async_=async_, **request_kwargs)
 
@@ -21743,6 +21809,7 @@ class P115Client(P115OpenClient):
             nonlocal app
             if app is None:
                 app = yield self.login_app(async_=async_)
+            app = SSOENT_TO_APP.get(app, app)
             if app == "desktop":
                 app = "web"
             api = complete_url(f"/app/1.0/{app}/1.0/logout/logout", base_url=base_url)
@@ -21851,6 +21918,7 @@ class P115Client(P115OpenClient):
         | 21    | S1       | harmony    | 115_鸿蒙端           |
         +-------+----------+------------+----------------------+
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/logout/mange", base_url=base_url)
         if payload is None:
             payload = {"ssoent": self.login_ssoent or ""}
@@ -25573,13 +25641,13 @@ class P115Client(P115OpenClient):
     ) -> dict | Coroutine[Any, Any, dict]:
         """回收站：文件信息
 
-        POST https://webapi.115.com/rb/rb_info
+        GET https://webapi.115.com/rb/rb_info
 
         :payload:
             - rid: int | str
         """
         api = complete_url("/rb/rb_info", base_url=base_url)
-        if isinstance(payload, (int, str)):
+        if not isinstance(payload, dict):
             payload = {"rid": payload}
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
@@ -25864,7 +25932,7 @@ class P115Client(P115OpenClient):
     @overload
     def share_activate(
         self, 
-        payload: str | dict, 
+        payload: str | Iterable[str] | dict, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -25875,7 +25943,7 @@ class P115Client(P115OpenClient):
     @overload
     def share_activate(
         self, 
-        payload: str | dict, 
+        payload: str | Iterable[str] | dict, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -25885,7 +25953,7 @@ class P115Client(P115OpenClient):
         ...
     def share_activate(
         self, 
-        payload: str | dict, 
+        payload: str | Iterable[str] | dict, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -25897,11 +25965,13 @@ class P115Client(P115OpenClient):
         POST https://webapi.115.com/share/activeshare
 
         :payload:
-            - share_code: str
+            - share_code: str 💡 分享码，多个用逗号 "," 隔开
         """
         api = complete_url("/share/activeshare", base_url=base_url)
         if isinstance(payload, str):
             payload = {"share_code": payload}
+        elif not isinstance(payload, dict):
+            payload = {"share_code": ",".join(payload)}
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
     @overload
@@ -26108,7 +26178,7 @@ class P115Client(P115OpenClient):
             - receive_code: str
             - cid: int | str
         """
-        if app in ("", "chrome"):
+        if app in ("", "chrome", "web", "desktop"):
             api = complete_url("/app/share/downlist", base_url)
         else:
             if app not in ("windows", "mac", "linux", "os_windows", "os_mac", "os_linux"):
@@ -26256,7 +26326,7 @@ class P115Client(P115OpenClient):
             share_payload = share_extract_payload(share_url)
             payload["share_code"] = share_payload["share_code"]
             payload["receive_code"] = share_payload.get("receive_code") or ""
-        if app in ("", "chrome"):
+        if app in ("", "chrome", "web", "desktop"):
             api = complete_url("/app/share/downurl", base_url)
             def parse(_, content: bytes, /) -> dict:
                 json = json_maybe_decrypt_loads(content)
@@ -26267,6 +26337,7 @@ class P115Client(P115OpenClient):
             payload = {"data": rsa_encrypt(dumps(payload)).decode()}
             return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
         else:
+            # NOTE: 使用 GET 请求方法，似乎只允许桌面端应用（不然会提示操作失败），获取链接时不会触发转存👍
             if app not in ("windows", "mac", "linux", "os_windows", "os_mac", "os_linux"):
                 app = "os_windows"
             api = complete_url("/2.0/share/downurl", base_url=base_url, app=app)
@@ -26798,7 +26869,7 @@ class P115Client(P115OpenClient):
     @overload
     def share_reshare(
         self, 
-        payload: str | dict, 
+        payload: str | Iterable[str] | dict, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -26809,7 +26880,7 @@ class P115Client(P115OpenClient):
     @overload
     def share_reshare(
         self, 
-        payload: str | dict, 
+        payload: str | Iterable[str] | dict, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -26819,7 +26890,7 @@ class P115Client(P115OpenClient):
         ...
     def share_reshare(
         self, 
-        payload: str | dict, 
+        payload: str | Iterable[str] | dict, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -26831,14 +26902,16 @@ class P115Client(P115OpenClient):
         POST https://webapi.115.com/share/reshare
 
         :payload:
-            - share_code: str
+            - share_code: str 💡 分享码，有多个用逗号 "," 隔开
             - ignore_warn: 0 | 1 = 1 💡 忽略信息提示，传 1 就行了
             - renewal_skip_login: str = <default>
         """
         api = complete_url("/share/reshare", base_url=base_url)
         if isinstance(payload, str):
             payload = {"share_code": payload}
-        payload.setdefault("ignore_warn", 1)
+        elif not isinstance(payload, dict):
+            payload = {"share_code": ",".join(payload)}
+        payload.setdefault("ignore_warn", "1")
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
     @overload
@@ -26915,7 +26988,7 @@ class P115Client(P115OpenClient):
     @overload
     def share_send(
         self, 
-        payload: int | str | dict, 
+        payload: int | str | Iterable[int | str] | dict, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -26926,7 +26999,7 @@ class P115Client(P115OpenClient):
     @overload
     def share_send(
         self, 
-        payload: int | str | dict, 
+        payload: int | str | Iterable[int | str] | dict, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -26936,7 +27009,7 @@ class P115Client(P115OpenClient):
         ...
     def share_send(
         self, 
-        payload: int | str | dict, 
+        payload: int | str | Iterable[int | str] | dict, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -26964,13 +27037,15 @@ class P115Client(P115OpenClient):
         api = complete_url("/share/send", base_url=base_url)
         if isinstance(payload, (int, str)):
             payload = {"file_ids": payload}
+        elif not isinstance(payload, dict):
+            payload = {"file_ids": ",".join(map(str, payload))}
         payload = {"ignore_warn": 1, "is_asc": 1, "order": "file_name", **payload}
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
     @overload
     def share_send_app(
         self, 
-        payload: int | str | dict, 
+        payload: int | str | Iterable[int | str] | dict, 
         /, 
         app: str = "android", 
         base_url: str | Callable[[], str] = "https://proapi.115.com", 
@@ -26982,7 +27057,7 @@ class P115Client(P115OpenClient):
     @overload
     def share_send_app(
         self, 
-        payload: int | str | dict, 
+        payload: int | str | Iterable[int | str] | dict, 
         /, 
         app: str = "android", 
         base_url: str | Callable[[], str] = "https://proapi.115.com", 
@@ -26993,7 +27068,7 @@ class P115Client(P115OpenClient):
         ...
     def share_send_app(
         self, 
-        payload: int | str | dict, 
+        payload: int | str | Iterable[int | str] | dict, 
         /, 
         app: str = "android", 
         base_url: str | Callable[[], str] = "https://proapi.115.com", 
@@ -27022,6 +27097,8 @@ class P115Client(P115OpenClient):
         api = complete_url("/2.0/share/send", base_url=base_url, app=app)
         if isinstance(payload, (int, str)):
             payload = {"file_ids": payload}
+        elif not isinstance(payload, dict):
+            payload = {"file_ids": ",".join(map(str, payload))}
         payload = {"ignore_warn": 1, "is_asc": 1, "order": "file_name", **payload}
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
@@ -27305,7 +27382,7 @@ class P115Client(P115OpenClient):
             share_payload = share_extract_payload(share_url)
             payload["share_code"] = share_payload["share_code"]
             payload["receive_code"] = share_payload.get("receive_code") or ""
-        if app in ("", "chrome"):
+        if app in ("", "chrome", "web", "desktop"):
             api = complete_url("/app/share/skip_login_downurl", base_url)
             def parse(_, content: bytes, /) -> dict:
                 json = json_maybe_decrypt_loads(content)
@@ -28361,6 +28438,7 @@ class P115Client(P115OpenClient):
 
         :return: 接口响应
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.1/{app}/1.2/upload/set_avatar", base_url=base_url)
         if isinstance(file, (str, PathLike)):
             file = open(file, "rb")
@@ -28412,6 +28490,7 @@ class P115Client(P115OpenClient):
 
         :return: 接口响应
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/upload/avatar", base_url=base_url)
         if isinstance(file, (str, PathLike)):
             data: Buffer = open(file, "rb").read()
@@ -28536,6 +28615,7 @@ class P115Client(P115OpenClient):
 
         :return: 接口响应
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/credentials/upload_images", base_url=base_url)
         if isinstance(file, (str, PathLike)):
             file = open(file, "rb")
@@ -29354,6 +29434,7 @@ class P115Client(P115OpenClient):
 
         GET https://qrcodeapi.115.com/app/1.0/{app}/1.0/user/base_info
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/user/base_info", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -29468,6 +29549,7 @@ class P115Client(P115OpenClient):
 
         GET https://passportapi.115.com/app/1.0/{app}/1.0/user/display_uid_list
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/user/display_uid_list", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -29615,6 +29697,7 @@ class P115Client(P115OpenClient):
         :payload:
             - uid: int | str
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/user/user_info", base_url=base_url)
         if not payload:
             payload = {"uid": self.user_id}
@@ -29987,6 +30070,7 @@ class P115Client(P115OpenClient):
 
         GET https://points.115.com/api/1.0/{app}/1.0/user/balance
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/user/balance", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -30114,6 +30198,7 @@ class P115Client(P115OpenClient):
             - limit: int = 32
             - month: str = <default> 💡 月份，格式为 YYYYMM
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/api/1.0/{app}/1.0/user/transaction", base_url=base_url)
         if isinstance(payload, int):
             payload = {"start": payload}
@@ -30235,6 +30320,7 @@ class P115Client(P115OpenClient):
 
         GET https://home.115.com/api/1.0/{app}/1.0/my_star/relation_info
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"api/1.0/{app}/1.0/my_star/relation_info", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -30279,6 +30365,7 @@ class P115Client(P115OpenClient):
         :payload:
             - passwd: int | str = "000000" 💡 安全密钥，值为实际安全密钥的 md5 哈希值
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/user/security_key_check", base_url=base_url)
         if isinstance(payload, (int, str)):
             payload = {"passwd": payload}
@@ -30396,7 +30483,7 @@ class P115Client(P115OpenClient):
     @overload
     def user_setting_web(
         self, 
-        payload: dict = {}, 
+        payload: str | dict = {}, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -30407,7 +30494,7 @@ class P115Client(P115OpenClient):
     @overload
     def user_setting_web(
         self, 
-        payload: dict = {}, 
+        payload: str | dict = {}, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -30417,7 +30504,7 @@ class P115Client(P115OpenClient):
         ...
     def user_setting_web(
         self, 
-        payload: dict = {}, 
+        payload: str | dict = {}, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -30429,9 +30516,11 @@ class P115Client(P115OpenClient):
         GET https://webapi.115.com/user/setting
 
         :payload:
-            - keys: str 💡 查询的设置参数，多个用逗号 "," 隔开
+            - keys: str = <default> 💡 查询的设置参数，多个用逗号 "," 隔开
         """
         api = complete_url("/user/setting", base_url=base_url)
+        if isinstance(payload, str):
+            payload = {"keys": payload}
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
@@ -30737,6 +30826,7 @@ class P115Client(P115OpenClient):
 
         GET https://passportapi.115.com/app/1.0/{app}/1.0/user/teen_mode_state
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/user/teen_mode_state", base_url=base_url)
         return self.request(url=api, async_=async_, **request_kwargs)
 
@@ -30782,6 +30872,7 @@ class P115Client(P115OpenClient):
             - state: 0 | 1 💡 是否开启
             - passwd: str = "0000" 💡 密码（4 位数字），需要经过 md5 签名处理，`md5(f"{passwd}{user_id}62454aa2c6fd4".encode("ascii")).hexdigest()`
         """
+        app = SSOENT_TO_APP.get(app, app)
         api = complete_url(f"/app/1.0/{app}/1.0/user/teen_mode_set_state", base_url=base_url)
         if isinstance(payload, bool):
             payload = {"state": int(payload), "passwd": "0000"}
@@ -32226,6 +32317,22 @@ class P115Client(P115OpenClient):
     ########## Extension API ##########
 
     @locked_cacheproperty
+    def clouddownload(self, /) -> P115Clouddownload:
+        return P115Clouddownload(self)
+
+    @locked_cacheproperty
+    def label(self, /) -> P115LabelList:
+        return P115LabelList(self)
+
+    @locked_cacheproperty
+    def recyclebin(self, /) -> P115Recyclebin:
+        return P115Recyclebin(self, "000000")
+
+    @locked_cacheproperty
+    def share(self, /) -> P115ShareList:
+        return P115ShareList(self)
+
+    @locked_cacheproperty
     def fs(self, /) -> P115FileSystem:
         return self.get_fs()
 
@@ -32288,6 +32395,7 @@ with temp_globals():
 
 
 from .fs import P115FileSystemBase, P115FileSystem, P115ShareFileSystem, P115ZipFileSystem
+from .part import P115Clouddownload, P115LabelList, P115Recyclebin, P115ShareList
 
 # TODO: 支持对接口调用进行频率统计，默认就会开启，配置项目：1. 允许记录多少条或者多大时间窗口，默认记录最近 10 条（无限时间窗口） 2. 可以设置一个 key 函数，默认用 (url, method) 为 key 3. 数据和统计由单独的对象来承载，就行 headers 和 cookies 属性那样，可以被随意查看，这个对象由各种配置项目，可以随意修改，client初始化时候支持传入此对象 4. 可以修改时间窗口和数量限制 5. 可以获取数据，就像字典一样使用 dict[key, list[timestamp]] 6. 有一些做好的统计方法，你也可以自己来执行统计 7. 即使有些历史数据被移除，有些统计方法可以持续更新，覆盖从早到现在的所有数据，比如 加总、计数
 # TODO: 有些方法需要被移走，例如 open, hash, ed2k 等，这些方法完全可以单独使用，没必要专门给 client 提供，client 类必须是必要的，非必要的方法一律移除

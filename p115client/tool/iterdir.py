@@ -41,6 +41,7 @@ from ..const import ID_TO_DIRNODE_CACHE
 from ..exception import throw, P115FileNotFoundError
 from ..type import DirNode
 from ..util import posix_escape_name, share_extract_payload
+
 from .attr import normalize_attr, _get_id, update_resp_ancestors, overview_attr
 from .iter_nodes import iter_nodes
 
@@ -412,6 +413,8 @@ def iterdir(
     cur: Literal[0, 1] | bool = 1, 
     fc_mix: Literal[0, 1] | bool = 1, 
     star: Literal[0, 1] | bool = 0, 
+    label_id: int = 0, 
+    payload: dict = {}, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
     use_media_api: bool = False, 
@@ -444,6 +447,8 @@ def iterdir(
     cur: Literal[0, 1] | bool = 1, 
     fc_mix: Literal[0, 1] | bool = 1, 
     star: Literal[0, 1] | bool = 0, 
+    label_id: int = 0, 
+    payload: dict = {}, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
     use_media_api: bool = False, 
@@ -475,6 +480,8 @@ def iterdir(
     cur: Literal[0, 1] | bool = 1, 
     fc_mix: Literal[0, 1] | bool = 1, 
     star: Literal[0, 1] | bool = 0, 
+    label_id: int = 0, 
+    payload: dict = {}, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
     use_media_api: bool = False, 
@@ -524,6 +531,8 @@ def iterdir(
     :param cur: 是否当前目录
     :param fc_mix: 文件夹置顶。0: 文件夹在文件之前，1: 文件和文件夹混合并按指定排序
     :param star: 是否星标
+    :param label_id: 标签 id
+    :param payload: 其它查询参数（优先级较高）
     :param normalize_attr: 把数据进行转换处理，使之便于阅读
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param raise_for_changed_count: 分批拉取时，发现总数发生变化后，是否报错
@@ -557,14 +566,18 @@ def iterdir(
             raise ValueError("media api does not support filtering by size")
     if isinstance(cid, Mapping):
         cid = cast(int | str, get_first(cid, "id", "pickcode"))
+    payload = {
+        "asc": int(asc), "cid": _get_id(cid), "cur": int(cur), "count_folders": 1, 
+        "fc_mix": int(fc_mix), "min_size": min_size, "max_size": max_size, 
+        "o": order, "offset": start, "show_dir": int(show_dir), "star": int(star), 
+        "suffix": suffix, "type": type, **payload, 
+    }
+    if label_id > 0:
+        app = "label"
+        payload["label_id"] = label_id
     return iter_nodes(
         client, 
-        payload={
-            "asc": int(asc), "cid": _get_id(cid), "cur": int(cur), "count_folders": 1, 
-            "fc_mix": int(fc_mix), "min_size": min_size, "max_size": max_size, 
-            "o": order, "offset": start, "show_dir": int(show_dir), "star": int(star), 
-            "suffix": suffix, "type": type, 
-        }, 
+        payload, 
         page_size=page_size, 
         first_page_size=first_page_size, 
         normalize_attr=normalize_attr, 
@@ -1305,6 +1318,8 @@ def search_iter(
         offset = 0
     elif offset >= 10_000:
         offset = 9_999
+    if page_size <= 0:
+        page_size = 10_000
     def gen_step():
         nonlocal page_size, offset
         payload = {
@@ -1438,7 +1453,7 @@ def share_iterdir(
     if cooldown > 0:
         share_snap = call_sleep(share_snap, duration=cooldown, async_=async_)
     if page_size <= 0:
-        page_size = 10_000
+        page_size = 1_000
     def gen_step():
         nonlocal id_to_dirnode
         payload = cast(dict, share_extract_payload(share_code))
@@ -1715,6 +1730,8 @@ def share_search_iter(
         offset = 0
     elif offset >= 10_000:
         offset = 9_999
+    if page_size <= 0:
+        page_size = 1_000
     share_search: Callable = client.share_search
     if cooldown > 0:
         share_search = call_sleep(share_search, duration=cooldown, async_=async_)

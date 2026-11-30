@@ -130,6 +130,7 @@ SUFFIX_TO_TYPE: Final[dict[str, int]] = {
     ".ods": 1, 
     ".odt": 1, 
     ".pages": 1, 
+    ".pdg": 1, 
     ".pdf": 1, 
     ".pot": 1, 
     ".pps": 1, 
@@ -137,6 +138,8 @@ SUFFIX_TO_TYPE: Final[dict[str, int]] = {
     ".pptm": 1, 
     ".pptx": 1, 
     ".rtf": 1, 
+    ".sami": 1, 
+    ".smi": 1, 
     ".srt": 1, # subtitle
     ".ssa": 1, # subtitle
     ".sub": 1, # subtitle
@@ -144,6 +147,7 @@ SUFFIX_TO_TYPE: Final[dict[str, int]] = {
     ".txt": 1, 
     ".wps": 1, 
     ".wri": 1, 
+    ".xhtml": 1, 
     ".xlam": 1, 
     ".xls": 1, 
     ".xlsb": 1, 
@@ -151,6 +155,7 @@ SUFFIX_TO_TYPE: Final[dict[str, int]] = {
     ".xlsx": 1, 
     ".xltm": 1, 
     ".xltx": 1, 
+    ".xml": 1, 
     ".vtt": 1, # subtitle
     ".avif": 2, 
     ".bmp": 2, 
@@ -203,6 +208,7 @@ SUFFIX_TO_TYPE: Final[dict[str, int]] = {
     ".flv": 4, 
     ".iso": 4, 
     ".m2ts": 4, 
+    #".m3u8": 4, 
     ".m4v": 4, 
     ".mkv": 4, 
     ".mov": 4, 
@@ -234,6 +240,8 @@ SUFFIX_TO_TYPE: Final[dict[str, int]] = {
     ".xz": 5, 
     ".z": 5, 
     ".zip": 5, 
+    ".zst": 5, 
+    ".appimage": 6, 
     ".apk": 6, 
     ".app": 6, 
     ".bat": 6, 
@@ -1446,5 +1454,6 @@ OPEN_APP_IDS: Final[dict[int, str]] = {
     100197949: "Regex V3.1", 
     100197951: "unidrive", 
     100197985: "智能播放器", 
+    100198047: "115测试02", 
 }
 

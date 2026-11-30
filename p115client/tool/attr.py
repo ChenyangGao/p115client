@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from functools import partial
 from itertools import cycle, dropwhile
 from os import PathLike
+from re import compile as re_compile
 from time import mktime, strptime
 from types import EllipsisType
 from typing import cast, overload, Any, Final, Literal
@@ -42,6 +43,8 @@ from ..util import (
     is_valid_id, is_valid_sha1, is_valid_name, is_valid_pickcode, 
 )
 
+
+CRE_SPLIT_ARCHIVE_match = re_compile("\.(?i:(?:zip|7z)\.[0-9]{3,}|(?:r|z)[0-9]{2,})$").search
 
 _get_webapi_origin_fs_info: Final = cycle((
     "https://webapi.115.com", "https://115cdn.com/webapi", "https://115vod.com/webapi", 
@@ -575,9 +578,7 @@ def normalize_attr_app2(
                 attr[name] = try_parse_int(info[name])
         if "is_mark" in attr:
             attr["star"] = attr["is_mark"]
-    if "type" in info:
-        attr["type"] = info["type"]
-    elif is_dir:
+    if is_dir:
         attr["type"] = 0
     elif "thumb_url" in info:
         attr["type"] = 2
@@ -683,6 +684,8 @@ def type_of_attr(attr: str | Mapping, /) -> int:
         return type
     if type := SUFFIX_TO_TYPE.get(splitext(attr["name"])[1].lower()):
         return type
+    if CRE_SPLIT_ARCHIVE_match(attr["name"]):
+        return 5
     if attr.get("is_video") or "defination" in attr:
         return 4
     return 99

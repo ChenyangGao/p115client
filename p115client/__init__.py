@@ -9,6 +9,7 @@ if False:
     from .const import *
     from .exception import *
     from .fs import *
+    from .part import *
     from .tool import *
     from .type import *
     from .util import *
@@ -24,7 +25,7 @@ for path in Path(__path__[0]).glob("*.py"):
         continue
     if path.is_symlink():
         continue
-    elif path.is_file(follow_symlinks=False) and path.suffix not in all_suffixes():
+    elif path.is_file() and path.suffix not in all_suffixes():
         continue
     module = import_module("." + path.stem, __name__)
     __all__.extend(module.__all__)

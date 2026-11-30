@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "p115client"
-version = "0.0.9.7.7"
+version = "0.0.9.7.9"
 description = "Python 115 webdisk client."
 authors = ["ChenyangGao <wosiwujm@gmail.com>"]
 license = "MIT"
@@ -63,6 +63,7 @@ python-temporary = ">=0.0.1"
 python-undefined = ">=0.0.4"
 qrcode = "*"
 sqlitetools = ">=0.1.3"
+magnet2torrent = "*"
 urllib3_future_request = ">=0.0.2"
 yarl = "*"
 

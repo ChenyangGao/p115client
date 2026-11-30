@@ -89,7 +89,9 @@ def fs_files(
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     if page_size <= 0:
-        if use_media_api:
+        if app == "label":
+            page_size = 10_000
+        elif use_media_api:
             page_size = 10_000
         else:
             page_size = 7_000
@@ -103,7 +105,12 @@ def fs_files(
     if fs_files:
         request_kwargs["app"] = app
     else:
-        if not isinstance(client, P115Client) or app == "open":
+        if app == "label":
+            if not isinstance(client, P115Client):
+                raise TypeError("open API can't get the list of labeled files when count > 10,000")
+            fs_files = client.fs_label_files
+            request_kwargs.setdefault("base_url", get_webapi_origin)
+        elif not isinstance(client, P115Client) or app == "open":
             page_size = min(page_size, 1150)
             fs_files = client.fs_files_open
         elif app in ("", "web", "desktop", "chrome"):
@@ -214,7 +221,9 @@ def fs_files_iter(
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     if page_size <= 0:
-        if use_media_api:
+        if app == "label":
+            page_size = 10_000
+        elif use_media_api:
             page_size = 10_000
         else:
             page_size = 7_000
@@ -228,7 +237,12 @@ def fs_files_iter(
     if fs_files:
         request_kwargs["app"] = app
     else:
-        if not isinstance(client, P115Client) or app == "open":
+        if app == "label":
+            if not isinstance(client, P115Client):
+                raise TypeError("open API can't get the list of labeled files when count > 10,000")
+            fs_files = client.fs_label_files
+            request_kwargs.setdefault("base_url", get_webapi_origin)
+        elif not isinstance(client, P115Client) or app == "open":
             page_size = min(page_size, 1150)
             fs_files = client.fs_files_open
         elif app in ("", "web", "desktop", "chrome"):
