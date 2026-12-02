@@ -2,25 +2,36 @@
 #!/usr/bin/env python3
 
 __all__ = [
-    "attr", "ancestors", "path", "listdir", "search", "dictdir", 
-    "pic_url", "url", "m3u8", "music", "video", 
+    "attr", "ancestors", "path", "listdir", "treedir", 
+    "search", "pic_url", "url", "m3u8", "music", "video", 
 ]
 
 from argparse import ArgumentParser
 from collections.abc import Callable
 from functools import partial
 from itertools import islice
-from json import dumps
 from operator import itemgetter
 from os import environ
 from platform import system
 from shlex import split as shlex_split
 from subprocess import check_call, check_output, CalledProcessError, PIPE
+from time import time
 
 from .client import P115Client
+from .const import ACTUAL_TYPE_TO_SUFFIXES
 from .exception import P115OSError
-from .tool import get_id
+from .tool import get_id, traverse_tree_dfs, traverse_tree_line
 from .util import is_valid_id, is_valid_pickcode
+
+
+dumps: Callable
+json_dumps: Callable[..., str]
+try:
+    from orjson import dumps
+    json_dumps = lambda o, /: dumps(o).decode("utf-8")
+except ImportError:
+    from json import dumps
+    json_dumps = lambda o, /: dumps(o, ensure_ascii=False)
 
 
 def attr(client: P115Client, argv: str | list[str]):
@@ -39,7 +50,8 @@ def attr(client: P115Client, argv: str | list[str]):
         values = 0,
     for value in values:
         id = get_id(client, value=value)
-        print(client.fs.get_attr(id, refresh=args.refresh))
+        attr = client.fs.get_attr(id, refresh=args.refresh)
+        print(json_dumps(attr), flush=True)
 
 
 def ancestors(client: P115Client, argv: str | list[str]):
@@ -61,7 +73,8 @@ def ancestors(client: P115Client, argv: str | list[str]):
             value = int(value)
         elif is_valid_pickcode(value):
             value = client.to_id(value)
-        print(client.fs.get_ancestors(value, refresh=args.refresh))
+        ancestors = client.fs.get_ancestors(value, refresh=args.refresh)
+        print(json_dumps(ancestors), flush=True)
 
 
 def path(client: P115Client, argv: str | list[str]):
@@ -83,7 +96,7 @@ def path(client: P115Client, argv: str | list[str]):
             value = int(value)
         elif is_valid_pickcode(value):
             value = client.to_id(value)
-        print(client.fs.get_path(value, refresh=args.refresh))
+        print(client.fs.get_path(value, refresh=args.refresh), flush=True)
 
 
 def listdir(client: P115Client, argv: str | list[str]):
@@ -91,6 +104,7 @@ def listdir(client: P115Client, argv: str | list[str]):
     parser.add_argument("value", nargs="?", default=0, help="取值，id、pickcode 或 path")
     parser.add_argument("-r", "--refresh", action="store_true", help="是否刷新")
     parser.add_argument("-f", "--full-path", action="store_true", help="显示完整路径")
+    parser.add_argument("-fi", "--show-full-info", action="store_true", help="输出完整信息字典")
 
     if isinstance(argv, str):
         argv = shlex_split(argv)
@@ -101,14 +115,43 @@ def listdir(client: P115Client, argv: str | list[str]):
 
     id = get_id(client, value=args.value, ensure_file=False)
     getval = itemgetter(("name", "path")[args.full_path])
-    for a in client.fs.readdir(id, refresh=args.refresh):
-        print(getval(a)+"/"[:a["is_dir"]], flush=True)
+    it = client.fs.readdir(id, refresh=args.refresh)
+    if args.show_full_info:
+        for a in it:
+            print(json_dumps(a), flush=True)
+    else:
+        for a in it:
+            is_dir = a["is_dir"]
+            name = getval(a)
+            if is_dir:
+                name = f"\x1b[36;1;4m{name}\x1b[0m"
+            else:
+                suffix_index = name.rfind(".")
+                fg_color_str = ""
+                if suffix_index > 0:
+                    suffix = name[suffix_index:].lower()
+                    if suffix in ACTUAL_TYPE_TO_SUFFIXES[1]:
+                        fg_color_str = "38;5;214;"
+                    elif suffix in ACTUAL_TYPE_TO_SUFFIXES[2]:
+                        fg_color_str = "32;"
+                    elif suffix in ACTUAL_TYPE_TO_SUFFIXES[3]:
+                        fg_color_str = "31;"
+                    elif suffix in ACTUAL_TYPE_TO_SUFFIXES[4]:
+                        fg_color_str = "34;"
+                    elif suffix in ACTUAL_TYPE_TO_SUFFIXES[5]:
+                        fg_color_str = "35;"
+                    elif suffix in ACTUAL_TYPE_TO_SUFFIXES[6]:
+                        fg_color_str = "38;5;166;"
+                    elif suffix in ACTUAL_TYPE_TO_SUFFIXES[7]:
+                        fg_color_str = "33;"
+                name = f"\x1b[{fg_color_str}1;4m{name}\x1b[0m"
+            print(a["id"], name+"/"[:a["is_dir"]], flush=True)
 
 
-def dictdir(client: P115Client, argv: str | list[str]):
-    parser = ArgumentParser(prog="罗列目录，获取id 和 名字")
+def treedir(client: P115Client, argv: str | list[str]):
+    parser = ArgumentParser(prog="罗列目录树，可获取名字")
     parser.add_argument("value", nargs="?", default=0, help="取值，id、pickcode 或 path")
-    parser.add_argument("-r", "--refresh", action="store_true", help="是否刷新")
+    parser.add_argument("-fi", "--show-full-info", action="store_true", help="输出完整信息字典")
 
     if isinstance(argv, str):
         argv = shlex_split(argv)
@@ -118,8 +161,20 @@ def dictdir(client: P115Client, argv: str | list[str]):
         return
 
     id = get_id(client, value=args.value, ensure_file=False)
-    for a in client.fs.readdir(id, refresh=args.refresh):
-        print(a["id"], a["name"]+"/"[:a["is_dir"]], flush=True)
+    if args.show_full_info:
+        for attr in traverse_tree_dfs(client, id):
+            print(json_dumps(attr), flush=True)
+    else:
+        n_dirs = 0
+        n_files = -1
+        start_t = time()
+        for line in traverse_tree_line(client, id, with_id=True, colored=True):
+            if line.endswith("/"):
+                n_dirs += 1
+            else:
+                n_files += 1
+            print(line, flush=True)
+        print(f"\n{n_dirs} directories, {n_files} files, took {time()-start_t:.6f} seconds")
 
 
 def search(client: P115Client, argv: str | list[str]):
@@ -132,6 +187,7 @@ def search(client: P115Client, argv: str | list[str]):
     parser.add_argument("-tp", "--type", default=0, type=int, help="文件类型")
     parser.add_argument("-a", "--app", default="web", help="使用指定 app（设备）的接口")
     parser.add_argument("-n", "--number", default=0, type=int, help="获取数据条数，最大 10,000")
+    parser.add_argument("-fi", "--show-full-info", action="store_true", help="输出完整信息字典")
 
     if isinstance(argv, str):
         argv = shlex_split(argv)
@@ -171,8 +227,12 @@ def search(client: P115Client, argv: str | list[str]):
                 app=app, 
                 page_size=number, 
             )
-        for i, a in enumerate(islice(it, number), 1):
-            print(f"[\x1b[32;1m{i}\x1b[0m]", a["id"], a["name"]+"/"[:a["is_dir"]], flush=True)
+        if args.show_full_info:
+            for i, a in enumerate(islice(it, number), 1):
+                print(f"[\x1b[32;1m{i}\x1b[0m]\t{json_dumps(a)}", flush=True)
+        else:
+            for i, a in enumerate(islice(it, number), 1):
+                print(f"[\x1b[32;1m{i}\x1b[0m]\t{a["id"]} {a["name"]+"/"[:a["is_dir"]]}", flush=True)
 
 
 def pic_url(client: P115Client, argv: str | list[str]):
@@ -198,26 +258,26 @@ def pic_url(client: P115Client, argv: str | list[str]):
         if isdir(value):
             for p in iterdir(value, predicate=lambda p: not p.name.startswith("."), max_depth=-1, follow_symlinks=True):
                 if p.is_file() and p.stat().st_size <= 1024 * 1024 * 50:
-                    print(upload_host_image(client, p, base_url=True), "#path=", p.path, sep="")
+                    print(upload_host_image(client, p, base_url=True), "#path=", p.path, sep="", flush=True)
         elif isfile(value):
             if stat(value).st_size <= 1024 * 1024 * 50:
-                print(upload_host_image(client, value, base_url=True), "#path=", value, sep="")
+                print(upload_host_image(client, value, base_url=True), "#path=", value, sep="", flush=True)
         else:
             if is_valid_sha1(value) or value.startswith("fhnimg_"):
                 sha1 = value
-                print(get_pic_url(client, sha1), "#sha1=", sha1, sep="")
+                print(get_pic_url(client, sha1), "#sha1=", sha1, sep="", flush=True)
             else:
                 id = get_id(client, value=value)
                 attr = get_attr(client, id, skim=True)
                 if attr["is_dir"]:
                     from .tool import iter_files
                     for a in iter_files(client, attr["id"], type=2, max_size=1024 * 1024 * 50, max_workers=0, app="web"):
-                        print(get_pic_url(client, a["sha1"]), "#sha1=", a["sha1"], "&id=", a["id"], "&name=", a["name"], sep="")
+                        print(get_pic_url(client, a["sha1"]), "#sha1=", a["sha1"], "&id=", a["id"], "&name=", a["name"], sep="", flush=True)
                     continue
                 elif attr["size"] >= 1024 * 1024 * 50:
                     continue
                 sha1 = attr["sha1"]
-                print(get_pic_url(client, sha1), "#sha1=", sha1, "&id=", attr["id"], "&name=", attr["name"], sep="")
+                print(get_pic_url(client, sha1), "#sha1=", sha1, "&id=", attr["id"], "&name=", attr["name"], sep="", flush=True)
 
 
 def url(client: P115Client, argv: str | list[str]):
@@ -253,7 +313,7 @@ def url(client: P115Client, argv: str | list[str]):
             user_agent=user_agent, 
             app=app, 
         )
-        print(url, "#value=", value, "&headers=", dumps(url["headers"], separators=(",", ":")), sep="")
+        print(url, "#value=", value, "&headers=", json_dumps(url["headers"], separators=(",", ":")), sep="", flush=True)
 
 
 def m3u8(client: P115Client, argv: str | list[str]):
@@ -288,7 +348,7 @@ def m3u8(client: P115Client, argv: str | list[str]):
                 print(max(
                     (int(attr.split(',')[2].partition("x")[2]), url) 
                     for attr, url in zip(parts[1::2], parts[2::2])
-                )[1] + f"&id={id}")
+                )[1] + f"&id={id}", flush=True)
         return
     else:
         fs_video = partial(client.fs_video_app, app=app)
@@ -297,7 +357,7 @@ def m3u8(client: P115Client, argv: str | list[str]):
         id = get_id(client, value=value)
         resp = fs_video(id)
         if resp["state"] and (ls := resp["data"]["video_url"]):
-            print(max(ls, key=lambda a: a["height"])["url"] + f"&id={id}")
+            print(max(ls, key=lambda a: a["height"])["url"] + f"&id={id}", flush=True)
 
 
 def music(client: P115Client, argv: str | list[str]):
@@ -320,7 +380,7 @@ def music(client: P115Client, argv: str | list[str]):
             url = get_url(id, app=app)
         except P115OSError:
             continue
-        print(url + f"&id={id}")
+        print(url + f"&id={id}", flush=True)
 
 
 def video(client: P115Client, argv: str | list[str]):
@@ -345,7 +405,7 @@ def video(client: P115Client, argv: str | list[str]):
             url = get_url(id, app=app, is_video=True, user_agent=user_agent)
         except P115OSError:
             continue
-        print(url + f"&id={id}")
+        print(url + f"&id={id}", flush=True)
 
 
 open_m3u8: Callable
@@ -435,5 +495,4 @@ elif system() == "Windows":
 
     __all__.append("open_m3u8")
 
-# TODO: 增加 %traverse, %tree，允许排除文件或目录
-# TODO: 增加 %download, %upload，上传和下载允许指定数据库，以便下次继续
+# TODO: 增加 %download, %upload，上传和下载允许指定数据库，以便下次继续，下载时，即使被和谐也能成功

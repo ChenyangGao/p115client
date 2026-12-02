@@ -421,7 +421,7 @@ def make_application(
             CACHE_IMAGE_URL[sha1] = url
         return url
 
-    async def get_url(id: int, /, user_agent: str = "") -> str:
+    async def get_url(id: int, /, user_agent: str = "", is_video: bool = False) -> str:
         if cache_url and (url := CACHE_URL.get((id, user_agent))):
             if int(URL(url).query["t"]) - time() > 60 * 5:
                 return url
@@ -429,6 +429,7 @@ def make_application(
             client.to_pickcode(id), 
             headers={"user-agent": user_agent}, 
             app="os_windows", 
+            is_video=is_video, 
             async_=True, 
         )
         if cache_url:
@@ -519,7 +520,11 @@ def make_application(
             return await get_file(request, id)
         else:
             user_agent = (request.get_first_header(b"user-agent") or b"").decode("latin-1")
-            url = await get_url(id, user_agent)
+            url = await get_url(id, user_agent, is_video=attr["name"].lower().endswith((
+                "3gp", "asf", "avi", "dat", "divx", "f4v", "flv", "iso", "m2ts", 
+                "m3u8", "m4v", "mkv", "mov", "mp4", "mpe", "mpeg", "mpg", "mts", 
+                "ram", "rm", "rmvb", "ts", "vob", "webm", "wmv", 
+            )))
         name = attr["name"]
         return Response(302, [
             (b"accept-ranges", b"bytes"), 

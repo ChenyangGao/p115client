@@ -632,6 +632,7 @@ def iter_download_nodes(
     ensure_name: bool = False, 
     get_raw: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    ordered: bool = False, 
     cooldown: float = 0, 
     max_page: int = 0, 
     max_workers: None | int = 0, 
@@ -650,6 +651,7 @@ def iter_download_nodes(
     ensure_name: bool = False, 
     get_raw: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    ordered: bool = False, 
     cooldown: float = 0, 
     max_page: int = 0, 
     max_workers: None | int = 0, 
@@ -667,6 +669,7 @@ def iter_download_nodes(
     ensure_name: bool = False, 
     get_raw: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    ordered: bool = False, 
     cooldown: float = 0, 
     max_page: int = 0, 
     max_workers: None | int = 0, 
@@ -684,6 +687,7 @@ def iter_download_nodes(
     :param ensure_name: 确保返回数据中有 "name" 字段
     :param get_raw: 返回原始数据
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param ordered: 是否按 page 升序输出
     :param cooldown: 接口调用冷却时间，单位：秒
     :param max_page: 最大页数，如果 <= 0，则不作限定。如果可调用，不接受参数时，直接调用它以获取最大页数，否则，接受 call 的返回数据来获取最大页数
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
@@ -804,22 +808,40 @@ def iter_download_nodes(
                 if attrs:
                     yield Yield(attrs)
                 del add_pickcode, attrs, add_attr
-            with with_iter_next(iter_page_multi(
-                call, 
-                ({"pickcode": pc} for pc in pickcodes), 
-                check_for_stop=lambda _, _2, resp: not resp["has_next_page"], 
-                retry_for_exception=lambda e, /: is_timeouterror(e) or isinstance(e, Exception) and 0 < get_status_code(e) < 400, 
-                page_size=page_size, 
-                key_page_size="per_page", 
-                cooldown=cooldown, 
-                max_workers=max_workers, 
-                async_=async_, # type: ignore
-            )) as get_next:
-                while True:
-                    resp = yield get_next()
-                    check_response(resp)
-                    if ls := resp.get("list"):
-                        yield Yield(ls)
+            if ordered:
+                for pickcode in pickcodes:
+                    yield YieldFrom(iter_download_nodes(
+                        client, 
+                        pickcode, 
+                        page_size=page_size, 
+                        files=files, 
+                        ensure_name=ensure_name, 
+                        get_raw=get_raw, 
+                        id_to_dirnode=id_to_dirnode, 
+                        ordered=True, 
+                        cooldown=cooldown, 
+                        max_workers=max_workers,  
+                        app=app, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    ))
+            else:
+                with with_iter_next(iter_page_multi(
+                    call, 
+                    ({"pickcode": pc} for pc in pickcodes), 
+                    check_for_stop=lambda _, _2, resp: not resp["has_next_page"], 
+                    retry_for_exception=lambda e, /: is_timeouterror(e) or isinstance(e, Exception) and 0 < get_status_code(e) < 400, 
+                    page_size=page_size, 
+                    key_page_size="per_page", 
+                    cooldown=cooldown, 
+                    max_workers=max_workers, 
+                    async_=async_, # type: ignore
+                )) as get_next:
+                    while True:
+                        resp = yield get_next()
+                        check_response(resp)
+                        if ls := resp.get("list"):
+                            yield Yield(ls)
     else:
         def gen_step():
             with with_iter_next(iter_page(
@@ -830,6 +852,7 @@ def iter_download_nodes(
                 page_size=page_size, 
                 max_page=max_page, 
                 key_page_size="per_page", 
+                ordered=ordered, 
                 cooldown=cooldown, 
                 max_workers=max_workers, 
                 async_=async_, # type: ignore

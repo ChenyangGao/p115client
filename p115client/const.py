@@ -6,9 +6,9 @@ from __future__ import annotations
 __all__ = [
     "AVAILABLE_APPS", "APP_TO_SSOENT", "SSOENT_TO_APP", "CLIENT_METHOD_API_MAP", 
     "CLIENT_API_METHODS_MAP", "CLASS_TO_TYPE", "SUFFIX_TO_TYPE", "TYPE_TO_SUFFIXES", 
-    "ID_TO_DIRNODE_CACHE", "WEPAPI_PREFIXES", "AVAILABLE_WEBAPI_BASE_URLS", 
-    "AVAILABLE_PROAPI_BASE_URLS", "AVAILABLE_PASSPORTAPI_BASE_URLS", 
-    "AVAILABLE_CLOUDDOWNLOAD_BASE_URLS", "OPEN_APP_IDS", 
+    "ACTUAL_TYPE_TO_SUFFIXES", "ID_TO_DIRNODE_CACHE", "WEPAPI_PREFIXES", 
+    "AVAILABLE_WEBAPI_BASE_URLS", "AVAILABLE_PROAPI_BASE_URLS", 
+    "AVAILABLE_PASSPORTAPI_BASE_URLS", "AVAILABLE_CLOUDDOWNLOAD_BASE_URLS", "OPEN_APP_IDS", 
 ]
 __doc__ = "各种常量或列表"
 
@@ -267,6 +267,30 @@ TYPE_TO_SUFFIXES: Final[dict[int, tuple[str, ...]]] = {
     k: tuple(v) for k, v in grouped_mapping(
         (v, k) for k, v in SUFFIX_TO_TYPE.items()).items()}
 
+#: 实际的文件类型的整数代码到对应的扩展名元组，经过实测，剔除了所有多余的
+# from p115client import P115Client, SUFFIX_TO_TYPE
+# client = P115Client.from_path()
+# from uuid import uuid4
+# resp = client.fs_mkdir(str(uuid4()))
+# pid = int(resp["cid"])
+# from concurrent.futures import ThreadPoolExecutor
+# with ThreadPoolExecutor(5) as e:
+#     for suffix in SUFFIX_TO_TYPE:
+#         f = e.submit(client.upload_file, b"", filename="a"+suffix, pid=pid)
+# for i in range(1, 8):
+#     resp = client.fs_files_second_type({"cid": pid, "type": i})
+#     print(i, sorted(resp["data"]))
+# client.fs_delete(pid)
+ACTUAL_TYPE_TO_SUFFIXES = {
+    1: (".chm", ".doc", ".docx", ".dps", ".dwg", ".et", ".htm", ".html", ".idx", ".jar", ".lrc", ".mdb", ".mdf", ".odp", ".ods", ".odt", ".pdf", ".pot", ".pps", ".ppt", ".pptx", ".rtf", ".sub", ".txt", ".wps", ".wri", ".xlam", ".xls", ".xlsb", ".xlsx", ".xltm", ".xltx"), 
+    2: (".bmp", ".dng", ".gif", ".jpeg", ".jpg", ".png", ".raw", ".svg", ".tif", ".tiff", ".webp"), 
+    3: (".aac", ".ac3", ".aiff", ".amr", ".ape", ".au", ".dsf", ".dts", ".flac", ".m4a", ".mid", ".midi", ".mp3", ".ogg", ".opus", ".ra", ".wav", ".wma", ".wv"), 
+    4: (".3gp", ".asf", ".avi", ".dat", ".divx", ".f4v", ".flv", ".iso", ".m2ts", ".m4v", ".mkv", ".mov", ".mp4", ".mpe", ".mpeg", ".mpg", ".mts", ".ram", ".rm", ".rmvb", ".ts", ".vob", ".webm", ".wmv"), 
+    5: (".7z", ".cab", ".dmg", ".msi", ".rar", ".rpm", ".tar", ".xz", ".z", ".zip"), 
+    6: (".apk", ".bat", ".deb", ".exe", ".ipa", ".pkg"), 
+    7: (".azw", ".azw3", ".epub", ".fb2", ".lit", ".lrf", ".mobi", ".prc"), 
+}
+
 #: 用于缓存每个用户或者分享，的每个目录 id 到所对应的 (name, parent_id) 的元组的字典的字典
 from .type import DirNode
 ID_TO_DIRNODE_CACHE: Final[dict[int | str, MutableMapping[int, tuple[str, int] | DirNode]]] = defaultdict(dict)
@@ -274,7 +298,7 @@ ID_TO_DIRNODE_CACHE: Final[dict[int | str, MutableMapping[int, tuple[str, int] |
 #: 一些 webapi.115.com 的接口允许的前缀（而 proapi.115.com 却可以是任何前缀）
 WEPAPI_PREFIXES: Final = (
     "/behavior", "/category", "/files", "/folder", "/history", "/label", "/movies", 
-    "multimedia", "/offine", "/photo", "/rb", "/share", "/user", "/usershare", 
+    "/multimedia", "/offine", "/photo", "/rb", "/share", "/user", "/usershare", 
 )
 
 #: web 相关接口的 url 源

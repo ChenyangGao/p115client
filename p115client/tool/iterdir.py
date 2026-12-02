@@ -3,28 +3,31 @@
 
 __all__ = [
     "get_id_to_dirnode", "ensure_path", "iterdir", "iterdir_skim", "iter_dirs", 
-    "iter_files", "iter_files_skim", "traverse_tree", "search_iter", 
-    "share_iterdir", "share_iter_files", "share_search_iter", "extract_iterdir", 
-    "extract_iter_files", "iter_3_ancestor_names", "iter_keyed_ids", 
-    "iter_keyed_dupfiles", 
+    "iter_files", "iter_files_skim", "traverse_tree", "traverse_tree_dfs", 
+    "traverse_tree_line", "traverse_walk", "search_iter", "share_iterdir", 
+    "share_iter_files", "share_search_iter", "extract_iterdir", "extract_iter_files", 
+    "iter_3_ancestor_names", "iter_keyed_ids", "iter_keyed_dupfiles", 
 ]
 __doc__ = "这个模块提供了一些和目录信息罗列有关的函数"
 
 from asyncio import create_task, sleep as async_sleep, Task
+from collections import defaultdict
 from collections.abc import (
     AsyncIterable, AsyncIterator, Callable, Generator, Iterable, 
     Iterator, Mapping, MutableMapping, Sequence, 
 )
 from contextlib import contextmanager
 from concurrent.futures import Future
+from copy import copy
 from functools import partial
+from itertools import groupby
 from operator import itemgetter
 from os import PathLike
 from time import sleep
 from types import EllipsisType
 from typing import cast, overload, Any, Literal
 
-from asynctools import async_collect
+from asynctools import async_collect, async_groupby
 from call_sleep import call_sleep
 from concurrenttools import run_as_thread, conmap
 from dicttools import get_first
@@ -37,7 +40,7 @@ from iterutils import (
 from iter_collect import iter_keyed_dups, SupportsLT
 
 from ..client import check_response, P115Client, P115OpenClient
-from ..const import ID_TO_DIRNODE_CACHE
+from ..const import ID_TO_DIRNODE_CACHE, ACTUAL_TYPE_TO_SUFFIXES
 from ..exception import throw, P115FileNotFoundError
 from ..type import DirNode
 from ..util import posix_escape_name, share_extract_payload
@@ -744,7 +747,7 @@ def iter_dirs(
 
     :param client: 115 客户端或 cookies
     :param cid: 目录 id 或 pickcode
-    :param with_ancestors: 文件信息中是否要包含 "path" 字段
+    :param with_path: 文件信息中是否要包含 "path" 字段
     :param with_ancestors: 文件信息中是否要包含 "ancestors" 字段
     :param escape: 对文件名进行转义
 
@@ -918,7 +921,7 @@ def iter_files(
     :param max_size: 最大的文件大小（含），0 表示不限
     :param cur: 仅当前目录。0: 否（将遍历子目录树上所有叶子节点），1: 是
     :param normalize_attr: 把数据进行转换处理，使之便于阅读
-    :param with_ancestors: 文件信息中是否要包含 "path" 字段
+    :param with_path: 文件信息中是否要包含 "path" 字段
     :param with_ancestors: 文件信息中是否要包含 "ancestors" 字段
     :param escape: 对文件名进行转义
 
@@ -1044,7 +1047,7 @@ def iter_files_skim(
 
     :param client: 115 客户端或 cookies
     :param cid: 目录 id 或 pickcode
-    :param with_ancestors: 文件信息中是否要包含 "path" 字段
+    :param with_path: 文件信息中是否要包含 "path" 字段
     :param with_ancestors: 文件信息中是否要包含 "ancestors" 字段
     :param escape: 对文件名进行转义
 
@@ -1141,7 +1144,7 @@ def traverse_tree(
 
     :param client: 115 客户端或 cookies
     :param cid: 目录 id 或 pickcode
-    :param with_ancestors: 文件信息中是否要包含 "path" 字段
+    :param with_path: 文件信息中是否要包含 "path" 字段
     :param with_ancestors: 文件信息中是否要包含 "ancestors" 字段
     :param escape: 对文件名进行转义
 
@@ -1220,6 +1223,603 @@ def traverse_tree(
         else:
             yield YieldFrom(cache)
             yield YieldFrom(files)
+    return run_gen_step_iter(gen_step, async_)
+
+
+@overload
+def traverse_tree_dfs(
+    client: str | PathLike | P115Client, 
+    cid: int | str | Mapping = 0, 
+    show_empty_dirs: bool = True, 
+    with_ancestors: bool = False, 
+    with_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    cooldown: float = 0, 
+    max_workers: None | int = None, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> Iterator[dict]:
+    ...
+@overload
+def traverse_tree_dfs(
+    client: str | PathLike | P115Client, 
+    cid: int | str | Mapping = 0, 
+    show_empty_dirs: bool = True, 
+    with_ancestors: bool = False, 
+    with_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    cooldown: float = 0, 
+    max_workers: None | int = None, 
+    app: str = "web", 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> AsyncIterator[dict]:
+    ...
+def traverse_tree_dfs(
+    client: str | PathLike | P115Client, 
+    cid: int | str | Mapping = 0, 
+    show_empty_dirs: bool = True, 
+    with_ancestors: bool = False, 
+    with_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    cooldown: float = 0, 
+    max_workers: None | int = None, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> Iterator[dict] | AsyncIterator[dict]:
+    """深度优先遍历目录树，获取文件或目录节点的信息
+
+    :param client: 115 客户端或 cookies
+    :param cid: 目录 id 或 pickcode
+    :param show_empty_dirs: 是否输出空目录（即不含文件）
+    :param with_path: 文件信息中是否要包含 "path" 字段
+    :param with_ancestors: 文件信息中是否要包含 "ancestors" 字段
+    :param escape: 对文件名进行转义
+
+        - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
+        - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
+        - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
+        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param cooldown: 冷却时间，单位为秒
+    :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
+    :param app: 使用指定 app（设备）的接口
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 迭代器，返回此目录内的文件或目录节点的信息
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    if id_to_dirnode is None:
+        id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
+    elif id_to_dirnode is ... and (with_path or with_ancestors):
+        id_to_dirnode = {}
+    if isinstance(cid, Mapping):
+        depth0 = cid["depth"]
+    else:
+        depth0 = 0
+    cid = _get_id(cid)
+
+    from .download import iter_download_nodes
+
+    to_pickcode = client.to_pickcode
+    def fulfill_dir_node(attr: dict, /) -> dict:
+        attr["pickcode"] = to_pickcode(attr["id"], "fa")
+        attr["size"] = 0
+        attr["sha1"] = ""
+        return attr
+    def gen_step():
+        if not cid:
+            dirs: list[dict] = []
+            files: list[dict] = []
+            with with_iter_next(iterdir(
+                client, 
+                cid, 
+                id_to_dirnode=id_to_dirnode, 
+                hold_top=with_path or with_ancestors, 
+                escape=escape, 
+                max_workers=max_workers, 
+                app=app, 
+                async_=async_, 
+                **request_kwargs, 
+            )) as get_next:
+                while True:
+                    attr = yield get_next()
+                    attr["depth"] = 1
+                    if attr["is_dir"]:
+                        dirs.append(attr)
+                    else:
+                        files.append(attr)
+                    yield YieldFrom(files)
+            for attr in dirs:
+                yield YieldFrom(traverse_tree_dfs(
+                    client, 
+                    attr, 
+                    show_empty_dirs=show_empty_dirs, 
+                    with_ancestors=with_ancestors, 
+                    with_path=with_path, 
+                    escape=escape, 
+                    id_to_dirnode=id_to_dirnode, 
+                    cooldown=cooldown, 
+                    max_workers=max_workers, 
+                    app=app, 
+                    async_=async_, 
+                    **request_kwargs, 
+                ))
+            return
+        it_files = iter_download_nodes(
+            client, 
+            cid, 
+            files=True,
+            ensure_name=True, 
+            id_to_dirnode=id_to_dirnode, 
+            ordered=True, 
+            cooldown=cooldown, 
+            max_workers=max_workers, 
+            app=app, 
+            async_=async_, 
+            **request_kwargs, 
+        )
+        map_id_to_dir: dict[int, dict] = {}
+        with cache_loading(it_files) as (cache, task):
+            with with_iter_next(iter_dirs(
+                client, 
+                cid, 
+                with_ancestors=with_ancestors, 
+                with_path=with_path, 
+                escape=escape, 
+                id_to_dirnode=id_to_dirnode, 
+                cooldown=cooldown, 
+                max_workers=None, 
+                async_=async_, 
+                **request_kwargs, 
+            )) as get_next:
+                while True:
+                    attr = yield get_next()
+                    fulfill_dir_node(attr)
+                    map_id_to_dir[attr["id"]] = attr
+        if async_:
+            yield task
+        else:
+            task.result()
+
+        def groups(it, key=None, /):
+            if key is not None:
+                it = ((key(a), a) for a in it)
+            d = defaultdict(list)
+            append = list.append
+            for k, a in it:
+                append(d[k], a)
+            return d
+
+        map_pid_to_cids = groups((a["parent_id"], id) for id, a in map_id_to_dir.items())
+        map_id_to_depth: dict[int, int] = {cid: depth0}
+
+        def trace_ancestors(id: int, /):
+            if a := map_id_to_dir.pop(id, None):
+                pid = a["parent_id"]
+                yield from trace_ancestors(pid)
+                depth = map_id_to_depth[id] = map_id_to_depth[pid] + 1
+                if show_empty_dirs:
+                    try:
+                        stack[depth-depth0] = id
+                    except IndexError:
+                        stack.append(id)
+                a["depth"] = depth
+                yield fulfill(a)
+
+        def dir_dfs(pid: int, /):
+            if gp := map_pid_to_cids.pop(pid, None):
+                depth = map_id_to_depth[pid] + 1
+                for id in gp:
+                    if a := map_id_to_dir.pop(id, None):
+                        a["depth"] = map_id_to_depth[id] = depth
+                        yield fulfill(a)
+                        yield from dir_dfs(id)
+
+        if show_empty_dirs:
+            stack = [cid]
+            last_pid = cid
+            cnt = defaultdict(int)
+            d_total = {id: len(cids) for id, cids in map_pid_to_cids.items()}
+            def fulfill(a, /):
+                pid = a["parent_id"]
+                cnt[pid] += 1
+                a["is_last"] = cnt[pid] == d_total[pid]
+                return a
+        else:
+            fulfill = lambda x, /: x
+
+        it_files = chain_from_iterable((cache, it_files), async_=async_)
+        if with_path or with_ancestors:
+            it_files = ensure_path(
+                client, 
+                it_files, 
+                cid=cid, 
+                with_ancestors=with_ancestors, 
+                with_path=with_path, 
+                escape=escape, 
+                id_to_dirnode=id_to_dirnode, 
+                path_already=True, 
+                app=app, 
+                async_=async_, # type: ignore
+                **request_kwargs, 
+            )
+
+        if async_:
+            file_groups: Any = async_groupby(it_files, key=itemgetter("parent_id"))
+        else:
+            file_groups = groupby(it_files, key=itemgetter("parent_id"))
+
+        pid: int
+        with with_iter_next(file_groups) as get_next:
+            while True:
+                pid, group_it = yield get_next()
+                group: list[dict] = yield collect(group_it)
+                if show_empty_dirs:
+                    d_total[pid] = d_total.get(pid, 0) + len(group)
+                    pid1 = pid
+                    while pid1 in map_id_to_dir:
+                        pid1 = map_id_to_dir[pid1]["parent_id"]
+                    if last_pid != pid1:
+                        for i in range(map_id_to_depth[last_pid]-depth0, stack.index(pid1), -1):
+                            yield YieldFrom(dir_dfs(stack[i]))
+                    last_pid = pid
+                yield YieldFrom(trace_ancestors(pid))
+                depth = map_id_to_depth[pid] + 1
+                for attr in group:
+                    attr["depth"] = depth
+                    yield Yield(fulfill(attr))
+        if show_empty_dirs:
+            for i in range(map_id_to_depth[last_pid]-depth0, -1, -1):
+                yield YieldFrom(dir_dfs(stack[i]))
+    return run_gen_step_iter(gen_step, async_)
+
+
+@overload
+def traverse_tree_line(
+    client: str | PathLike | P115Client, 
+    cid: int | str | Mapping = 0, 
+    with_id: bool = False, 
+    colored: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    cooldown: float = 0, 
+    max_workers: None | int = None, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> Iterator[str]:
+    ...
+@overload
+def traverse_tree_line(
+    client: str | PathLike | P115Client, 
+    cid: int | str | Mapping = 0, 
+    with_id: bool = False, 
+    colored: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    cooldown: float = 0, 
+    max_workers: None | int = None, 
+    app: str = "web", 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> AsyncIterator[str]:
+    ...
+def traverse_tree_line(
+    client: str | PathLike | P115Client, 
+    cid: int | str | Mapping = 0, 
+    with_id: bool = False, 
+    colored: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    cooldown: float = 0, 
+    max_workers: None | int = None, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> Iterator[str] | AsyncIterator[str]:
+    """深度优先遍历目录树，获取文件或目录节点的信息
+
+    .. tip::
+        可以输出类似这样的格式：
+
+            .
+            ├── dir/
+            │   └── file
+            ...
+
+        .. code:: python
+
+            for line in traverse_tree_line(client, top_cid):
+                print(line)
+
+    :param client: 115 客户端或 cookies
+    :param cid: 目录 id 或 pickcode
+    :param with_id: 是否同时输出 id
+    :param colored: 为文件和目录的添加一些控制字符，以便在命令行呈现醒目的颜色
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param cooldown: 冷却时间，单位为秒
+    :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
+    :param app: 使用指定 app（设备）的接口
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 迭代器，返回此目录内的文件或目录节点的名字，就像 linux 的 tree 命令输出
+    """
+    def gen_step():
+        if with_id:
+            yield Yield(f"{_get_id(cid)} \x1b[36m.\x1b[0m")
+        else:
+            yield Yield("\x1b[36m.\x1b[0m")
+        prefixes: list[str] = []
+        with with_iter_next(traverse_tree_dfs(
+            client, 
+            cid, 
+            id_to_dirnode=id_to_dirnode, 
+            cooldown=cooldown, 
+            max_workers=max_workers, 
+            app=app, 
+            async_=async_, # type: ignore
+            **request_kwargs, 
+        )) as get_next:
+            while True:
+                attr = yield get_next()
+                depth: int = attr["depth"]
+                is_last: bool = attr["is_last"]
+                connector = "└── " if is_last else "├── "
+                prefix = "".join(prefixes[:depth-1])
+                if with_id:
+                    connector = f"{connector}{attr["id"]} "
+                is_dir = attr["is_dir"]
+                name = attr["name"]
+                if colored:
+                    if is_dir:
+                        name = f"\x1b[36;1;4m{name}\x1b[0m"
+                    else:
+                        suffix_index = name.rfind(".")
+                        fg_color_str = ""
+                        if suffix_index > 0:
+                            suffix = name[suffix_index:].lower()
+                            if suffix in ACTUAL_TYPE_TO_SUFFIXES[1]:
+                                fg_color_str = "38;5;214;"
+                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[2]:
+                                fg_color_str = "32;"
+                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[3]:
+                                fg_color_str = "31;"
+                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[4]:
+                                fg_color_str = "34;"
+                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[5]:
+                                fg_color_str = "35;"
+                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[6]:
+                                fg_color_str = "38;5;166;"
+                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[7]:
+                                fg_color_str = "33;"
+                        name = f"\x1b[{fg_color_str}1;4m{name}\x1b[0m"
+                yield Yield(f"{prefix}{connector}{name}{"/"[:is_dir]}")
+                if attr["is_dir"]:
+                    prefix = "    " if is_last else "│   "
+                    try:
+                        prefixes[depth-1] = prefix
+                    except IndexError:
+                        prefixes.append(prefix)
+    return run_gen_step_iter(gen_step, async_)
+
+
+@overload
+def traverse_walk(
+    client: str | PathLike | P115Client, 
+    cid: int | str | Mapping = 0, 
+    with_ancestors: bool = False, 
+    with_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    cooldown: float = 0, 
+    max_workers: None | int = None, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> Iterator[tuple[int, list[dict], list[dict]]]:
+    ...
+@overload
+def traverse_walk(
+    client: str | PathLike | P115Client, 
+    cid: int | str | Mapping = 0, 
+    with_ancestors: bool = False, 
+    with_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    cooldown: float = 0, 
+    max_workers: None | int = None, 
+    app: str = "web", 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> AsyncIterator[tuple[int, list[dict], list[dict]]]:
+    ...
+def traverse_walk(
+    client: str | PathLike | P115Client, 
+    cid: int | str | Mapping = 0, 
+    with_ancestors: bool = False, 
+    with_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    cooldown: float = 0, 
+    max_workers: None | int = None, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> Iterator[tuple[int, list[dict], list[dict]]] | AsyncIterator[tuple[int, list[dict], list[dict]]]:
+    """深度优先遍历目录树，获取文件或目录节点的信息，返回类似 ``os.walk`` 的结果
+
+    :param client: 115 客户端或 cookies
+    :param cid: 目录 id 或 pickcode
+    :param with_path: 文件信息中是否要包含 "path" 字段
+    :param with_ancestors: 文件信息中是否要包含 "ancestors" 字段
+    :param escape: 对文件名进行转义
+
+        - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
+        - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
+        - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
+        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param cooldown: 冷却时间，单位为秒
+    :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
+    :param app: 使用指定 app（设备）的接口
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 迭代器，返回此目录内的文件或目录节点的信息
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    copy_id_to_dirnode = True
+    if id_to_dirnode is None:
+        id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
+    elif id_to_dirnode is ...:
+        id_to_dirnode = {}
+        copy_id_to_dirnode = False
+    cid = _get_id(cid)
+
+    from .download import iter_download_nodes
+
+    to_pickcode = client.to_pickcode
+    def fulfill_dir_node(attr: dict, /) -> dict:
+        attr["pickcode"] = to_pickcode(attr["id"], "fa")
+        attr["size"] = 0
+        attr["sha1"] = ""
+        return attr
+
+    def gen_step():
+        if not cid:
+            dirs: list[dict] = []
+            files: list[dict] = []
+            with with_iter_next(iterdir(
+                client, 
+                cid, 
+                id_to_dirnode=id_to_dirnode, 
+                hold_top=with_path or with_ancestors, 
+                escape=escape, 
+                max_workers=max_workers, 
+                app=app, 
+                async_=async_, 
+                **request_kwargs, 
+            )) as get_next:
+                while True:
+                    attr = yield get_next()
+                    attr["depth"] = 1
+                    if attr["is_dir"]:
+                        dirs.append(attr)
+                    else:
+                        files.append(attr)
+                    yield Yield((cid, dirs, files))
+            for attr in dirs:
+                yield YieldFrom(traverse_walk(
+                    client, 
+                    attr, 
+                    with_ancestors=with_ancestors, 
+                    with_path=with_path, 
+                    escape=escape, 
+                    id_to_dirnode=id_to_dirnode, 
+                    cooldown=cooldown, 
+                    max_workers=max_workers, 
+                    app=app, 
+                    async_=async_, 
+                    **request_kwargs, 
+                ))
+            return
+        it_files = iter_download_nodes(
+            client, 
+            cid, 
+            files=True,
+            ensure_name=True, 
+            id_to_dirnode=id_to_dirnode, 
+            ordered=True, 
+            cooldown=cooldown, 
+            max_workers=max_workers, 
+            app=app, 
+            async_=async_, 
+            **request_kwargs, 
+        )
+        map_dirs: defaultdict[int, list[dict]] = defaultdict(list)
+        with cache_loading(it_files) as (cache, task):
+            with with_iter_next(iter_dirs(
+                client, 
+                cid, 
+                with_ancestors=with_ancestors, 
+                with_path=with_path, 
+                escape=escape, 
+                id_to_dirnode=id_to_dirnode, 
+                cooldown=cooldown, 
+                max_workers=None, 
+                async_=async_, 
+                **request_kwargs, 
+            )) as get_next:
+                while True:
+                    attr = yield get_next()
+                    fulfill_dir_node(attr)
+                    map_dirs[attr["parent_id"]].append(attr)
+        if async_:
+            yield task
+        else:
+            task.result()
+
+        if copy_id_to_dirnode:
+            id_to_dirnode_copy = copy(id_to_dirnode)
+        else:
+            id_to_dirnode_copy = id_to_dirnode
+
+        def trace(id: int, /):
+            if id not in id_to_dirnode_copy:
+                return
+            pid = id_to_dirnode_copy[id][1]
+            if pid in map_dirs:
+                yield from trace(pid)
+                yield (pid, map_dirs.pop(pid), [])
+
+        it_files = chain_from_iterable((cache, it_files), async_=async_)
+        if with_path or with_ancestors:
+            it_files = ensure_path(
+                client, 
+                it_files, 
+                cid=cid, 
+                with_ancestors=with_ancestors, 
+                with_path=with_path, 
+                escape=escape, 
+                id_to_dirnode=id_to_dirnode, 
+                path_already=True, 
+                app=app, 
+                async_=async_, # type: ignore
+                **request_kwargs, 
+            )
+
+        if async_:
+            file_groups: Any = async_groupby(it_files, key=itemgetter("parent_id"))
+        else:
+            file_groups = groupby(it_files, key=itemgetter("parent_id"))
+
+        pid: int
+        with with_iter_next(file_groups) as get_next:
+            while True:
+                pid, group_it = yield get_next()
+                group: list[dict] = yield collect(group_it)
+                yield YieldFrom(trace(pid))
+                yield Yield((pid, map_dirs.pop(pid, []), list(group)))
+        for pid, dirs in map_dirs.items():
+            yield Yield((pid, dirs, []))
     return run_gen_step_iter(gen_step, async_)
 
 

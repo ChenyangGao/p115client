@@ -8566,6 +8566,9 @@ class P115Client(P115OpenClient):
         .. caution::
             不允许直接从根目录获取，因为根目录没有 ``pickcode``
 
+        .. note::
+            服务端大概采取的是深度优先遍历（但每一层的排序依据未明）。前期极快，越往后越慢。
+
         :payload:
             - pickcode: str 💡 提取码
             - page: int = 1 💡 第几页
@@ -8622,6 +8625,9 @@ class P115Client(P115OpenClient):
 
         .. caution::
             不允许直接从根目录获取，因为根目录没有 ``pickcode``
+
+        .. note::
+            服务端大概采取的是深度优先遍历（但每一层的排序依据未明）。前期极快，越往后越慢。
 
         .. tip::
             如果 ``app`` 不是 "chrome"，那么会多一个字段 "sha1"，虽依然没有文件名，但有 "fs"（文件大小），搭配 "sha1" 可以用于检测文件重复
@@ -8683,6 +8689,9 @@ class P115Client(P115OpenClient):
         .. caution::
             不允许直接从根目录获取，因为根目录没有 ``pickcode``
 
+        .. note::
+            服务端大概采取的是深度优先遍历（每一层好像分别根据创建时间升序排列）。前期极快，越往后越慢。
+
         :payload:
             - pickcode: str 💡 提取码
             - page: int = 1 💡 第几页
@@ -8740,6 +8749,9 @@ class P115Client(P115OpenClient):
         .. caution::
             不允许直接从根目录获取，因为根目录没有 ``pickcode``
 
+        .. note::
+            服务端大概采取的是深度优先遍历（每一层好像分别根据创建时间升序排列）。前期极快，越往后越慢。
+
         :payload:
             - pickcode: str 💡 提取码
             - page: int = 1 💡 第几页
@@ -8795,7 +8807,7 @@ class P115Client(P115OpenClient):
     ) -> dict | Coroutine[Any, Any, dict]:
         """获取待下载的文件列表
 
-        GET https://proapi.115.com/{app}/folder/downfolder
+        GET https://proapi.115.com/app/chrome/downfolder
 
         .. caution::
             一次性拉完，当文件过多时，会报错
@@ -8900,7 +8912,7 @@ class P115Client(P115OpenClient):
                     if strict or resp.get("errno") != 20022:
                         check_response(resp)
                         return P115URL(
-                            resp["origin_file_url"], 
+                            resp.get("download_url") or resp["origin_file_url"], 
                             id=int(resp["file_id"]), 
                             parent_id=int(resp["parent_id"]), 
                             pickcode=resp["pick_code"], 
@@ -19082,7 +19094,7 @@ class P115Client(P115OpenClient):
         self, 
         payload: int | str | dict, 
         /, 
-        local: Literal[0, 1] = 1, 
+        local: Literal[0, 1] = 0, 
         user_agent: None | str = None, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -19095,7 +19107,7 @@ class P115Client(P115OpenClient):
         self, 
         payload: int | str | dict, 
         /, 
-        local: Literal[0, 1] = 1, 
+        local: Literal[0, 1] = 0, 
         user_agent: None | str = None, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -19107,7 +19119,7 @@ class P115Client(P115OpenClient):
         self, 
         payload: int | str | dict, 
         /, 
-        local: Literal[0, 1] = 1, 
+        local: Literal[0, 1] = 0, 
         user_agent: None | str = None, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -19145,7 +19157,7 @@ class P115Client(P115OpenClient):
             - pickcode: str 💡 提取码
             - pick_code: str 💡 提取码，和 ``pickcode`` 只需提供其一
             - share_id: int | str = <default> 💡 共享 id
-            - local: 0 | 1 = <default>
+            - local: 0 | 1 = 0
             - supports_origin_file: 0 | 1 = <default>
         """
         api = complete_url("/files/video", base_url=base_url)
