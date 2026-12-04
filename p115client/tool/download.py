@@ -158,14 +158,6 @@ def get_url(
             payload = dict(share_extract_payload(share_code))
             if receive_code:
                 payload["receive_code"] = receive_code
-            elif "receive_code" not in payload:
-                resp = yield client.share_info(
-                    share_code, 
-                    async_=async_, 
-                    **request_kwargs, 
-                )
-                check_response(resp)
-                payload["receive_code"] = resp["data"]["receive_code"]
             payload["file_id"] = yield share_get_id(
                 client, 
                 value=value, 

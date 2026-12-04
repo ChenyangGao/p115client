@@ -3931,6 +3931,7 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
                         children_new = id_to_readdir.get(id)
                         if children_new is not None:
                             return list(children_new.values())
+                    seen = set()
                     with with_iter_next(self.iterdir(
                         id, 
                         async_=async_, 
@@ -3939,10 +3940,14 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
                         while True:
                             attr = yield get_next()
                             fid = attr["id"]
+                            seen.add(fid)
                             try:
                                 children[fid].update(attr)
                             except KeyError:
                                 children[fid] = AttrDict(attr)
+                    if unset_keys := children.keys() - seen:
+                        for k in unset_keys:
+                            children.pop(k, None)
                 finally:
                     lock.release()
                 id_to_readdir[id] = children

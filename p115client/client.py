@@ -3382,7 +3382,7 @@ class P115OpenClient(ClientRequestMixin):
             - source: str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
             - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - type: int = <default> 💡 文件类型
 
                 - 0: 全部（仅当前目录）
@@ -3393,15 +3393,13 @@ class P115OpenClient(ClientRequestMixin):
                 - 5: 压缩包
                 - 6: 软件/应用
                 - 7: 书籍
-                - 8: 其它
-                - 9: 相当于 8
-                - 10: 相当于 8
-                - 11: 相当于 8
-                - 12: ？？？
-                - 13: ？？？
-                - 14: ？？？
-                - 15: 图片和视频，相当于 2 和 4
-                - >= 16: 相当于 8
+                - 8-11: 大概相当于 1
+                - 12: 文档+图片+视频，相当于 1、2、4
+                - 13: ？？？，音频
+                - 14: 大概相当于 1
+                - 15: 图片+视频，相当于 2、4
+                - 16: 字幕
+                - >= 17: 相当于 8
         """
         api = complete_url("/open/ufile/files", base_url)
         if payload is None:
@@ -3734,7 +3732,7 @@ class P115OpenClient(ClientRequestMixin):
             - search_value: str = "." 💡 搜索文本，可以是 sha1
             - source: str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - type: int = <default> 💡 文件类型
 
                 - 0: 全部（仅当前目录）
@@ -3745,6 +3743,7 @@ class P115OpenClient(ClientRequestMixin):
                 - 5: 压缩包
                 - 6: 软件/应用
                 - 7: 书籍
+                - 16: 字幕
                 - 99: 所有文件
 
             - version: str = <default> 💡 版本号，比如 3.1
@@ -4404,7 +4403,7 @@ class P115OpenClient(ClientRequestMixin):
 
                 -  0: 单文件上传任务标识 1 条单独的文件上传记录
                 -  1: 目录任务调度的第 1 个子文件上传请求标识 1 次目录上传记录
-                -  2: 目录任务调度的其余后续子文件不作记作单独上传的上传记录 
+                -  2: 目录任务调度的其余后续子文件不记作单独上传的上传记录 
                 - -1: 没有该参数
 
             - sign_key: str = <default> 💡 2 次验证时读取文件的范围
@@ -9250,7 +9249,7 @@ class P115Client(P115OpenClient):
             - share_id: int | str = <default> 💡 共享 id
             - user_id: int = <default>
         """
-        if app in ("", "chrome", "web", "desktop"):
+        if app in ("", "chrome", "web", "desktop", "aps"):
             api = complete_url("/app/chrome/downurl", base_url)
             if isinstance(payload, str):
                 payload = {"pickcode": payload}
@@ -12440,7 +12439,7 @@ class P115Client(P115OpenClient):
             - sys_dir: int | str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
             - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - suffix_type: int = <default>
             - type: int = <default> 💡 文件类型
 
@@ -12603,7 +12602,7 @@ class P115Client(P115OpenClient):
             - sys_dir: int | str = <default> 💡 系统目录编号，0:最近接收 1:手机相册 2:云下载 3:我的时光记录 4,10,20,21,22,30,40,50,60,70:(未知)
             - star: 0 | 1 = <default> 💡 是否星标文件
             - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - type: int = <default> 💡 文件类型
 
                 - 0: 全部（仅当前目录）
@@ -12619,7 +12618,8 @@ class P115Client(P115OpenClient):
                 - 13: ？？？，音频
                 - 14: 大概相当于 1
                 - 15: 图片+视频，相当于 2、4
-                - >= 16: 相当于 8
+                - 16: 字幕
+                - >= 17: 相当于 8
         """
         api = complete_url("/ufile/files", base_url=base_url, app=app, version=version)
         if payload is None:
@@ -12741,7 +12741,7 @@ class P115Client(P115OpenClient):
             - sys_dir: int | str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
             - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - type: int = <default> 💡 文件类型
 
                 - 0: 全部（仅当前目录）
@@ -12757,7 +12757,8 @@ class P115Client(P115OpenClient):
                 - 13: ？？？，音频
                 - 14: 大概相当于 1
                 - 15: 图片+视频，相当于 2、4
-                - >= 16: 相当于 8
+                - 16: 字幕
+                - >= 17: 相当于 8
         """
         api = complete_url("/files", base_url=base_url, app=app, force_app=("wechatmini", "alipaymini"))
         if payload is None:
@@ -12877,7 +12878,7 @@ class P115Client(P115OpenClient):
             - sys_dir: int | str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
             - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - type: int = <default> 💡 文件类型
 
                 - 0: 全部（仅当前目录）
@@ -12893,7 +12894,8 @@ class P115Client(P115OpenClient):
                 - 13: ？？？，音频
                 - 14: 大概相当于 1
                 - 15: 图片+视频，相当于 2、4
-                - >= 16: 相当于 8
+                - 16: 字幕
+                - >= 17: 相当于 8
         """
         api = complete_url("/files/update", base_url=base_url, app=app, force_app=("wechatmini", "alipaymini"))
         if payload is None:
@@ -13004,7 +13006,7 @@ class P115Client(P115OpenClient):
             - sys_dir: int | str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
             - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - type: int = <default> 💡 文件类型
 
                 - 0: 全部（仅当前目录）
@@ -15697,7 +15699,7 @@ class P115Client(P115OpenClient):
             - source: str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
             - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - type: int = <default> 💡 文件类型
 
                 - 0: 全部（仅当前目录）
@@ -16286,7 +16288,7 @@ class P115Client(P115OpenClient):
             - path: str
             - parent_id: int | str = 0
         """
-        if app in ("", "chrome", "web", "desktop"):
+        if app in ("", "chrome", "web", "desktop", "aps"):
             api = complete_url("/app/chrome/add_path", base_url)
         else:
             api = complete_url("/2.0/ufile/add_path", base_url=base_url, app=app)
@@ -18269,6 +18271,7 @@ class P115Client(P115OpenClient):
                 - 5: 压缩包
                 - 6: 软件/应用
                 - 7: 书籍
+                - 16: 字幕
                 - 99: 所有文件
         """
         api = complete_url("/files/search", base_url=base_url)
@@ -18366,7 +18369,7 @@ class P115Client(P115OpenClient):
             - search_value: str = "." 💡 搜索文本，可以是 sha1
             - source: str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - type: int = <default> 💡 文件类型
 
                 - 0: 全部（仅当前目录）
@@ -18377,6 +18380,7 @@ class P115Client(P115OpenClient):
                 - 5: 压缩包
                 - 6: 软件/应用
                 - 7: 书籍
+                - 16: 字幕
                 - 99: 所有文件
 
             - version: str = <default> 💡 版本号，比如 3.1
@@ -18479,7 +18483,7 @@ class P115Client(P115OpenClient):
             - search_value: str = "." 💡 搜索文本，可以是 sha1
             - source: str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - type: int = <default> 💡 文件类型
 
                 - 0: 全部（仅当前目录）
@@ -18490,6 +18494,7 @@ class P115Client(P115OpenClient):
                 - 5: 压缩包
                 - 6: 软件/应用
                 - 7: 书籍
+                - 16: 字幕
                 - 99: 所有文件
 
             - version: str = <default> 💡 版本号，比如 3.1
@@ -26358,9 +26363,9 @@ class P115Client(P115OpenClient):
             cid 不能为 0 或 空
 
         :payload:
-            - share_code: str
-            - receive_code: str
             - cid: int | str
+            - share_code: str
+            - receive_code: str 💡 访问码，即使是自己的分享也要提供
         """
         api = complete_url("/share/downlist", base_url=base_url)
         if not isinstance(payload, dict):
@@ -26416,11 +26421,11 @@ class P115Client(P115OpenClient):
             cid 不能为 0 或 空
 
         :payload:
-            - share_code: str
-            - receive_code: str
             - cid: int | str
+            - share_code: str
+            - receive_code: str = "" 💡 访问码，如果是自己的分享，可以不提供
         """
-        if app in ("", "chrome", "web", "desktop"):
+        if app in ("chrome", "web", "desktop", "aps"):
             api = complete_url("/app/share/downlist", base_url)
         else:
             if app not in ("windows", "mac", "linux", "os_windows", "os_mac", "os_linux"):
@@ -26476,8 +26481,8 @@ class P115Client(P115OpenClient):
         :param payload: 请求参数，如果为 int 或 str，则视为 `file_id`
 
             - file_id: int | str 💡 文件 id
-            - receive_code: str  💡 接收码（也就是密码）
             - share_code: str    💡 分享码
+            - receive_code: str = "" 💡 访问码，如果是自己的分享，可以不提供（非 web 端接口）
 
         :param url: 分享链接，如果提供的话，会被拆解并合并到 ``payload`` 中，优先级较高
         :param strict: 如果为 True，当目标是目录时，会抛出 IsADirectoryError 异常
@@ -26488,7 +26493,7 @@ class P115Client(P115OpenClient):
         :return: 下载链接
         """
         def gen_step():
-            if app in ("web", "desktop"):
+            if app in ("web", "desktop", "aps"):
                 resp = yield self.share_download_url_web(
                     payload, share_url=share_url, async_=async_, **request_kwargs)
             else:
@@ -26558,8 +26563,8 @@ class P115Client(P115OpenClient):
 
         :payload:
             - file_id: int | str
-            - receive_code: str
             - share_code: str
+            - receive_code: str = "" 💡 访问码，如果是自己的分享，可以不提供
             - dl: 0 | 1 = <default>
         """
         if not isinstance(payload, dict):
@@ -26568,7 +26573,7 @@ class P115Client(P115OpenClient):
             share_payload = share_extract_payload(share_url)
             payload["share_code"] = share_payload["share_code"]
             payload["receive_code"] = share_payload.get("receive_code") or ""
-        if app in ("", "chrome", "web", "desktop"):
+        if app in ("chrome", "web", "desktop", "aps"):
             api = complete_url("/app/share/downurl", base_url)
             def parse(_, content: bytes, /) -> dict:
                 json = json_maybe_decrypt_loads(content)
@@ -27199,15 +27204,16 @@ class P115Client(P115OpenClient):
 
         :payload:
             - share_code: str    💡 分享码
-            - receive_code: str  💡 接收码（即密码），如果是自己的分享，则不用传
+            - receive_code: str  💡 访问码，如果是自己的分享，则可以不传
             - cid: int | str = 0 💡 目录 id，对应 parent_id
+            - fc: 0 | 1 | 2 = <default> 💡 只显示文件或目录。1:只显示目录 2:只显示文件
             - limit: int = 32    💡 一页大小，意思就是 page_size
-            - offset: int = 0   💡 索引偏移，索引从 0 开始计算
+            - offset: int = 0    💡 索引偏移，索引从 0 开始计算
             - search_value: str = "." 💡 搜索文本，仅支持搜索文件名
-            - suffix: str = <default> 💡 文件后缀（扩展名），优先级高于 `type`
+            - suffix: str = <default> 💡 文件后缀（扩展名），优先级高于 ``type``
             - type: int = <default>   💡 文件类型
 
-                - 0: 全部
+                - 0: 全部（仅当前目录）
                 - 1: 文档
                 - 2: 图片
                 - 3: 音频
@@ -27215,7 +27221,15 @@ class P115Client(P115OpenClient):
                 - 5: 压缩包
                 - 6: 软件/应用
                 - 7: 书籍
+                - 8-11: 大概相当于 1
+                - 12: 文档+图片+视频，相当于 1、2、4
+                - 13: ？？？，音频
+                - 14: ？？？，文档
+                - 15: 图片+视频，相当于 2、4
+                - 16: 字幕
+                - 17~98: 大概相当于 1
                 - 99: 所有文件
+                - >=100: 大概相当于 1
         """
         api = complete_url("/share/search", base_url=base_url)
         if not isinstance(payload, dict):
@@ -27416,7 +27430,7 @@ class P115Client(P115OpenClient):
 
         :payload:
             - share_code: str        💡 分享码
-            - receive_code: str      💡 接收码（访问密码）
+            - receive_code: str      💡 访问码（访问密码）
             - file_id: int | str = 1 💡 文件 id（可以随便填一个非 0 的值）
         """
         api = complete_url("/share/is_skip_login", base_url=base_url)
@@ -27513,7 +27527,7 @@ class P115Client(P115OpenClient):
         :param payload: 请求参数，如果为 int 或 str，则视为 `file_id`
 
             - file_id: int | str 💡 文件 id
-            - receive_code: str  💡 接收码（访问密码）
+            - receive_code: str  💡 访问码（访问密码）
             - share_code: str    💡 分享码
 
         :param share_url: 分享链接，如果提供的话，会被拆解并合并到 ``payload`` 中，优先级较高
@@ -27624,7 +27638,7 @@ class P115Client(P115OpenClient):
             share_payload = share_extract_payload(share_url)
             payload["share_code"] = share_payload["share_code"]
             payload["receive_code"] = share_payload.get("receive_code") or ""
-        if app in ("", "chrome", "web", "desktop"):
+        if app in ("", "chrome", "web", "desktop", "aps"):
             api = complete_url("/app/share/skip_login_downurl", base_url)
             def parse(_, content: bytes, /) -> dict:
                 json = json_maybe_decrypt_loads(content)
@@ -27682,7 +27696,7 @@ class P115Client(P115OpenClient):
 
         :payload:
             - share_code: str    💡 分享码
-            - receive_code: str  💡 接收码（访问密码）
+            - receive_code: str  💡 访问码（访问密码）
             - file_id: int | str 💡 文件 id
         """
         api = complete_url("/share/skip_login_downurl", base_url=base_url)
@@ -27843,7 +27857,7 @@ class P115Client(P115OpenClient):
 
         :payload:
             - share_code: str
-            - receive_code: str
+            - receive_code: str = "" 💡 访问码，如果是自己的分享，则可以不传
             - cid: int | str = 0
             - limit: int = 32
             - offset: int = 0
@@ -27915,7 +27929,7 @@ class P115Client(P115OpenClient):
 
         :payload:
             - share_code: str
-            - receive_code: str
+            - receive_code: str = "" 💡 访问码，如果是自己的分享，则可以不传
             - cid: int | str = 0
             - limit: int = 32
             - offset: int = 0
@@ -27973,7 +27987,7 @@ class P115Client(P115OpenClient):
 
         :payload:
             - share_code: str                       💡 分享码，多个用逗号 "," 隔开
-            - receive_code: str = <default>         💡 接收码（访问密码）
+            - receive_code: str = <default>         💡 访问码（访问密码）
             - share_duration: int = <default>       💡 分享天数: n（填入指定天数），-1(长期)
             - is_custom_code: 0 | 1 = <default>     💡 用户自定义口令（不用管）
             - auto_fill_recvcode: 0 | 1 = <default> 💡 分享链接自动填充口令（不用管）
@@ -28028,7 +28042,7 @@ class P115Client(P115OpenClient):
 
         :payload:
             - share_code: str                       💡 分享码，多个用逗号 "," 隔开
-            - receive_code: str = <default>         💡 接收码（访问密码）
+            - receive_code: str = <default>         💡 访问码（访问密码）
             - share_duration: int = <default>       💡 分享天数: n（填入指定天数），-1(长期)
             - is_custom_code: 0 | 1 = <default>     💡 用户自定义口令（不用管）
             - auto_fill_recvcode: 0 | 1 = <default> 💡 分享链接自动填充口令（不用管）
@@ -31936,7 +31950,7 @@ class P115Client(P115OpenClient):
             - record_open_time: 0 | 1 = 1 💡 是否要记录目录的打开时间
             - show_dir: 0 | 1 = 1 💡 是否显示目录，好像也可以写成 showdir
             - star: 0 | 1 = <default> 💡 是否星标文件
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - suffix_type: int = <default>
             - type: int = <default> 💡 文件类型
 
@@ -32028,7 +32042,7 @@ class P115Client(P115OpenClient):
             - record_open_time: 0 | 1 = 1 💡 是否要记录目录的打开时间
             - show_dir: 0 | 1 = 1 💡 是否显示目录，好像也可以写成 showdir
             - star: 0 | 1 = <default> 💡 是否星标文件
-            - suffix: str = <default> 💡 后缀名（优先级高于 `type`）
+            - suffix: str = <default> 💡 后缀名（优先级高于 ``type``）
             - suffix_type: int = <default>
             - type: int = <default> 💡 文件类型
 
@@ -32045,7 +32059,8 @@ class P115Client(P115OpenClient):
                 - 13: ？？？，音频
                 - 14: 大概相当于 1
                 - 15: 图片+视频，相当于 2、4
-                - >= 16: 相当于 8
+                - 16: 字幕
+                - >= 17: 相当于 8
         """
         api = complete_url("/2.0/usershare/filelist", base_url=base_url, app=app)
         payload = {"limit": 32, "offset": 0, "show_dir": 1, **payload}

@@ -289,6 +289,7 @@ ACTUAL_TYPE_TO_SUFFIXES = {
     5: (".7z", ".cab", ".dmg", ".msi", ".rar", ".rpm", ".tar", ".xz", ".z", ".zip"), 
     6: (".apk", ".bat", ".deb", ".exe", ".ipa", ".pkg"), 
     7: (".azw", ".azw3", ".epub", ".fb2", ".lit", ".lrf", ".mobi", ".prc"), 
+    16: (".ass", ".srt", ".ssa"), 
 }
 
 #: 用于缓存每个用户或者分享，的每个目录 id 到所对应的 (name, parent_id) 的元组的字典的字典

@@ -44,7 +44,7 @@ from p115pickcode import is_valid_pickcode, to_id, to_pickcode
 from urllib3_future_request import request
 from yarl import URL
 
-from .const import _CACHE_DIR, SSOENT_TO_APP
+from .const import _CACHE_DIR, SSOENT_TO_APP, ACTUAL_TYPE_TO_SUFFIXES
 
 
 URL_PATH_TRANSTAB: Final = {b: f"%{b:X}" for b in b"?#"}
@@ -126,7 +126,7 @@ UID_TO_USER_KEY: Final = LockedJsonKV(_CACHE_DIR / "userkey_stable_points.json")
 
 class SharePayload(TypedDict):
     share_code: str
-    receive_code: NotRequired[None | str]
+    receive_code: str
 
 
 def _load_all_sub_modules():
@@ -159,6 +159,33 @@ def _load_all_sub_modules():
             __all__.extend(module_all)
             for attr in module_all:
                 f_globals[attr] = getattr(module, attr)
+
+
+def _colored_name(name: str, is_dir: bool = False, /) -> str:
+    if is_dir:
+        return f"\x1b[36;1;4m{name}\x1b[0m/"
+    else:
+        suffix_index = name.rfind(".")
+        fg_color_str = ""
+        if suffix_index > 0:
+            suffix = name[suffix_index:].lower()
+            if suffix in ACTUAL_TYPE_TO_SUFFIXES[16]:
+                fg_color_str = "38;5;22;"
+            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[1]:
+                fg_color_str = "38;5;214;"
+            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[2]:
+                fg_color_str = "32;"
+            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[3]:
+                fg_color_str = "31;"
+            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[4]:
+                fg_color_str = "34;"
+            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[5]:
+                fg_color_str = "35;"
+            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[6]:
+                fg_color_str = "38;5;166;"
+            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[7]:
+                fg_color_str = "38;5;11;"
+        return f"\x1b[{fg_color_str}1;4m{name}\x1b[0m"
 
 
 def complete_url(
@@ -398,12 +425,12 @@ def share_extract_payload(link: str, /) -> SharePayload:
     """
     link = link.strip("/#")
     if link.isalnum():
-        return SharePayload(share_code=link)
+        return SharePayload(share_code=link, receive_code="")
     elif m := CRE_SHARE_LINK_search(link):
         return cast(SharePayload, m.groupdict())
     urlp = urlsplit(link)
     if urlp.path:
-        payload = SharePayload(share_code=urlp.path.rstrip("/").rpartition("/")[-1])
+        payload = SharePayload(share_code=urlp.path.rstrip("/").rpartition("/")[-1], receive_code="")
         if urlp.query:
             for k, v in parse_qsl(urlp.query):
                 if k == "password":

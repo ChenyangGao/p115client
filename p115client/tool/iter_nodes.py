@@ -153,7 +153,7 @@ def iter_nodes(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param app: 使用指定 app（设备）的接口
     :param cooldown: 冷却时间，单位为秒。如果为 None，则用默认值（非并发时为 0，并发时为 1/2）
@@ -1170,7 +1170,7 @@ def iter_nodes_by_label_with_path(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典，如果为 ...，则忽略
     :param batch_size: 批次大小，分批次，每次提交的 id 数

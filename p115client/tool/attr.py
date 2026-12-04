@@ -3,12 +3,13 @@
 
 __all__ = [
     "normalize_attr", "normalize_attr_simple", "normalize_attr_web", 
-    "normalize_attr_app", "normalize_attr_app2", 
-    "type_of_attr", "get_attr", "get_info", "get_ancestors", "get_path", 
-    "get_id", "get_id_to_path", "get_id_to_sha1", "get_id_to_name", 
-    "get_parent_id", "share_get_id", "share_get_id_to_path", 
-    "share_get_id_to_name", "get_file_count", "get_dir_count", 
-    "dir_getid", "get_pickcode_stable_point", 
+    "normalize_attr_app", "normalize_attr_app2", "type_of_attr", 
+    "get_attr", "get_info", "get_ancestors", "get_path", "get_id", 
+    "get_id_to_path", "get_id_to_sha1", "get_id_to_name", "get_parent_id", 
+    "share_get_attr", "share_get_ancestors", "share_get_path", 
+    "share_get_id", "share_get_id_to_path", "share_get_id_to_name", 
+    "share_get_parent_id", "share_get_receive_code", "get_file_count", 
+    "get_dir_count", "dir_getid", "get_pickcode_stable_point", 
 ]
 __doc__ = "这个模块提供了一些和文件或目录信息有关的函数"
 
@@ -44,7 +45,7 @@ from ..util import (
 )
 
 
-CRE_SPLIT_ARCHIVE_match = re_compile("\.(?i:(?:zip|7z)\.[0-9]{3,}|(?:r|z)[0-9]{2,})$").search
+CRE_SPLIT_ARCHIVE_match = re_compile(r"\.(?i:(?:zip|7z)\.[0-9]{3,}|(?:r|z)[0-9]{2,})$").search
 
 _get_webapi_origin_fs_info: Final = cycle((
     "https://webapi.115.com", "https://115cdn.com/webapi", "https://115vod.com/webapi", 
@@ -964,7 +965,7 @@ def get_ancestors(
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
 
-    :return: 目录所对应的祖先信息列表，每一条的结构如下
+    :return: 对应的祖先信息列表，每一条的结构如下
 
         .. code:: python
 
@@ -1165,7 +1166,7 @@ def get_path(
     async_: Literal[False, True] = False, 
     **request_kwargs, 
 ) -> str | Coroutine[Any, Any, str]:
-    """获取目录对应的路径（绝对路径或相对路径）
+    """获取对应的路径（绝对路径或相对路径）
 
     :param client: 115 客户端或 cookies
     :param attr: 待查询节点 id 或 pickcode 或信息字典（必须有 "id"，可选有 "parent_id" 或 "is_dir"）
@@ -1175,7 +1176,7 @@ def get_path(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param ensure_file: 是否确保为文件
@@ -1189,7 +1190,7 @@ def get_path(
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
 
-    :return: 目录对应的绝对路径或相对路径
+    :return: 对应的绝对路径或相对路径
     """
     if isinstance(escape, bool):
         if escape:
@@ -1805,7 +1806,7 @@ def get_id_to_name(
             search = partial(client.fs_search_app, app=app)
         payload = {"cid": cid, "limit": 10_000, "search_value": name}
         if ensure_file:
-            payload["fc"] = 0
+            payload["fc"] = 2
             suffix = name.rpartition(".")[-1]
             if suffix.isalnum():
                 payload["suffix"] = suffix
@@ -1899,6 +1900,274 @@ def get_parent_id(
 
 
 @overload
+def share_get_attr(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    ensure_parent_id: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> dict:
+    ...
+@overload
+def share_get_attr(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    ensure_parent_id: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> Coroutine[Any, Any, dict]:
+    ...
+def share_get_attr(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    ensure_parent_id: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> dict | Coroutine[Any, Any, dict]:
+    """分享：获取文件或目录的信息
+
+    :param client: 115 客户端或 cookies
+    :param share_code: 分享码、分享口令或者分享链接
+    :param receive_code: 访问码
+    :param id: 文件或目录的 id
+    :param ensure_parent_id: 确保一定有 ``parent_id`` 字段
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 文件或目录的信息
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    payload = cast(dict, share_extract_payload(share_code))
+    if receive_code:
+        payload["receive_code"] = receive_code
+    if id_to_dirnode is None:
+        id_to_dirnode = ID_TO_DIRNODE_CACHE[payload["share_code"]]
+    def gen_step():
+        if id <= 0:
+            return {"is_dir": True, "id": 0, "name": "", "parent_id": 0}
+        if id_to_dirnode is not ... and id_to_dirnode and (ans := id_to_dirnode.get(id)):
+            return {"is_dir": True, "id": id, "name": ans[0], "parent_id": ans[1]}
+        payload["file_id"] = id
+        resp = yield client.share_download_url_app(payload, async_=async_, **request_kwargs)
+        check_response(resp)
+        info = resp["data"]
+        if not info:
+            payload["state"] = False
+            raise throw(errno.ENOENT, payload)
+        is_dir = not info["url"]
+        attr = {
+            "is_dir": is_dir, 
+            "id": int(info["fid"]), 
+            "name": info["fn"], 
+            "size": int(info["fs"]), 
+        }
+        if not is_dir:
+            attr["url"] = info["url"]["url"]
+        if ensure_parent_id:
+            if id_to_dirnode is not ... and id_to_dirnode and (ans := id_to_dirnode.get(attr["id"])):
+                attr["parent_id"] = ans[1]
+            else:
+                from .iterdir import share_search_iter
+                with with_iter_next(share_search_iter(
+                    client, 
+                    share_code=payload["share_code"], 
+                    receive_code=payload.get("receive_code", ""), 
+                    search_value=attr["name"], 
+                    ensure_file=not is_dir, 
+                    async_=async_, 
+                    **request_kwargs, 
+                )) as get_next:
+                    while True:
+                        attr_full = yield get_next()
+                        if is_dir and id_to_dirnode is not ...:
+                            id_to_dirnode[attr_full["id"]] = (attr_full["name"], attr_full["parent_id"])
+                        attr_full.pop("name_show", None)
+                        if attr_full["id"] == attr["id"]:
+                            attr.update(attr_full)
+                            break
+        return attr
+    return run_gen_step(gen_step, async_)
+
+
+@overload
+def share_get_ancestors(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> list[dict]:
+    ...
+@overload
+def share_get_ancestors(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> Coroutine[Any, Any, list[dict]]:
+    ...
+def share_get_ancestors(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> list[dict] | Coroutine[Any, Any, list[dict]]:
+    """分享：获取某个节点对应的祖先节点列表（只有 "id"、"parent_id" 和 "name" 的信息）
+
+    :param client: 115 客户端或 cookies
+    :param share_code: 分享码、分享口令或者分享链接
+    :param receive_code: 访问码
+    :param id: 文件或目录的 id
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 对应的祖先信息列表，每一条的结构如下
+
+        .. code:: python
+
+            {
+                "id": int, # 目录的 id
+                "parent_id": int, # 上级目录的 id
+                "name": str, # 名字
+            }
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    def gen_step():
+        ancestors = [{"is_dir": True, "id": 0, "name": "", "parent_id": 0}]
+        if id <= 0:
+            return ancestors
+        cid = id
+        while cid:
+            attr = yield share_get_attr(
+                client, 
+                share_code, 
+                receive_code, 
+                cid, 
+                ensure_parent_id=True, 
+                id_to_dirnode=id_to_dirnode, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+            ancestors.insert(1, attr)
+            cid = attr["parent_id"]
+        return ancestors
+    return run_gen_step(gen_step, async_)
+
+
+@overload
+def share_get_path(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    escape: None | bool | Callable[[str], str] = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> str:
+    ...
+@overload
+def share_get_path(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    escape: None | bool | Callable[[str], str] = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> Coroutine[Any, Any, str]:
+    ...
+def share_get_path(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    escape: None | bool | Callable[[str], str] = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> str | Coroutine[Any, Any, str]:
+    """分享：获取对应的路径
+
+    :param client: 115 客户端或 cookies
+    :param share_code: 分享码、分享口令或者分享链接
+    :param receive_code: 访问码
+    :param id: 文件或目录的 id
+    :param escape: 对文件名进行转义
+
+        - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
+        - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
+        - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
+
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 对应的绝对路径或相对路径
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    if isinstance(escape, bool):
+        if escape:
+            from posixpatht import escape
+        else:
+            escape = posix_escape_name
+    escape = cast(None | Callable[[str], str], escape)
+    if escape is not None:
+        from functools import lru_cache
+        escape = lru_cache(maxsize=None)(escape)
+    def gen_step():
+        if id <= 0:
+            return "/"
+        ancestors = yield share_get_ancestors(
+            client, 
+            share_code, 
+            receive_code, 
+            id, 
+            id_to_dirnode=id_to_dirnode, 
+            async_=async_, 
+            **request_kwargs, 
+        )
+        if escape is None:
+            return "/".join(a["name"] for a in ancestors)
+        else:
+            return "/".join(escape(a["name"]) for a in ancestors)
+    return run_gen_step(gen_step, async_)
+
+
+@overload
 def share_get_id(
     client: str | PathLike | P115Client, 
     share_code: str, 
@@ -1962,7 +2231,7 @@ def share_get_id(
         优先级，``name > path > value``
 
     :param client: 115 客户端或 cookies
-    :param share_code: 分享码或链接
+    :param share_code: 分享码、分享口令或者分享链接
     :param receive_code: 接收码
     :param id: id
     :param name: 名称
@@ -2009,9 +2278,9 @@ def share_get_id(
     if name:
         return share_get_id_to_name(
             client, 
-            name=name, 
             share_code=share_code, 
             receive_code=receive_code, 
+            name=name, 
             size=size, 
             cid=cid, 
             ensure_file=ensure_file, 
@@ -2043,9 +2312,9 @@ def share_get_id(
             if is_valid_name(value):
                 return share_get_id_to_name(
                     client, 
-                    name=value, 
                     share_code=share_code, 
                     receive_code=receive_code, 
+                    name=value, 
                     size=size, 
                     cid=cid, 
                     ensure_file=ensure_file, 
@@ -2117,7 +2386,7 @@ def share_get_id_to_path(
     """对分享链接，获取 path 对应的 id
 
     :param client: 115 客户端或 cookies
-    :param share_code: 分享码或链接
+    :param share_code: 分享码、分享口令或者分享链接
     :param receive_code: 接收码
     :param path: 路径
     :param cid: 顶层目录的 id
@@ -2238,9 +2507,9 @@ def share_get_id_to_path(
 @overload
 def share_get_id_to_name(
     client: str | PathLike | P115Client, 
-    name: str, 
     share_code: str, 
     receive_code: str = "", 
+    name: str = "", 
     size: int = -1, 
     cid: int | str = 0, 
     ensure_file: None | bool = None, 
@@ -2252,9 +2521,9 @@ def share_get_id_to_name(
 @overload
 def share_get_id_to_name(
     client: str | PathLike | P115Client, 
-    name: str, 
     share_code: str, 
     receive_code: str = "", 
+    name: str = "", 
     size: int = -1, 
     cid: int | str = 0, 
     ensure_file: None | bool = None, 
@@ -2265,9 +2534,9 @@ def share_get_id_to_name(
     ...
 def share_get_id_to_name(
     client: str | PathLike | P115Client, 
-    name: str, 
     share_code: str, 
     receive_code: str = "", 
+    name: str = "", 
     size: int = -1, 
     cid: int | str = 0, 
     ensure_file: None | bool = None, 
@@ -2281,9 +2550,9 @@ def share_get_id_to_name(
         这个函数并不会检查输入的 ``name`` 是否合法
 
     :param client: 115 客户端或 cookies
-    :param name: 文件名
-    :param share_code: 分享码或链接
+    :param share_code: 分享码、分享口令或者分享链接
     :param receive_code: 接收码
+    :param name: 文件名
     :param size: 文件大小
     :param cid: 顶层目录 id
     :param ensure_file: 是否确保为文件
@@ -2298,10 +2567,12 @@ def share_get_id_to_name(
 
     :return: 文件或目录的 id
     """
-    assert share_code and name
+    assert share_code
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     def gen_step():
+        if not name:
+            return 0
         search = client.share_search
         payload = cast(dict, share_extract_payload(share_code))
         if receive_code:
@@ -2312,7 +2583,7 @@ def share_get_id_to_name(
             "search_value": name, 
         })
         if ensure_file:
-            payload["fc"] = 0
+            payload["fc"] = 2
             suffix = name.rpartition(".")[-1]
             if suffix.isalnum():
                 payload["suffix"] = suffix
@@ -2334,6 +2605,126 @@ def share_get_id_to_name(
             errno.ENOENT, 
             {"state": False, "share_code": share_code, "name": name, "size": size, "cid": cid, "error": "not found"}, 
         )
+    return run_gen_step(gen_step, async_)
+
+
+@overload
+def share_get_parent_id(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> int:
+    ...
+@overload
+def share_get_parent_id(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> Coroutine[Any, Any, int]:
+    ...
+def share_get_parent_id(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    receive_code: str = "", 
+    id: int = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> int | Coroutine[Any, Any, int]:
+    """获取父目录 id
+
+    :param client: 115 客户端或 cookies
+    :param share_code: 分享码、分享口令或者分享链接
+    :param receive_code: 接收码
+    :param id: 文件或目录的 id 或 pickcode
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 父目录 id
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    def gen_step():
+        if id <= 0:
+            return 0
+        attr = yield share_get_attr(
+            client, 
+            share_code, 
+            receive_code, 
+            id, 
+            id_to_dirnode=id_to_dirnode, 
+            async_=async_, 
+            **request_kwargs, 
+        )
+        return attr["parent_id"]
+    return run_gen_step(gen_step, async_)
+
+
+@overload
+def share_get_receive_code(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> str:
+    ...
+@overload
+def share_get_receive_code(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    app: str = "web", 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> Coroutine[Any, Any, str]:
+    ...
+def share_get_receive_code(
+    client: str | PathLike | P115Client, 
+    share_code: str, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> str | Coroutine[Any, Any, str]:
+    """获取自己分享的访问码
+
+    :param client: 115 客户端或 cookies
+    :param share_code: 分享码
+    :param app: 使用指定 app（设备）的接口
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 对应的访问码
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    if app in ("", "web", "desktop", "aps"):
+        share_info: Callable = client.share_info
+    else:
+        share_info = client.share_info_app
+        request_kwargs["app"] = app
+    def gen_step():
+        resp = yield share_info(
+            share_code, 
+            async_=async_, 
+            **request_kwargs, 
+        )
+        check_response(resp)
+        return resp["data"]["receive_code"]
     return run_gen_step(gen_step, async_)
 
 

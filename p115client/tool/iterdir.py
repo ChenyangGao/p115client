@@ -40,10 +40,10 @@ from iterutils import (
 from iter_collect import iter_keyed_dups, SupportsLT
 
 from ..client import check_response, P115Client, P115OpenClient
-from ..const import ID_TO_DIRNODE_CACHE, ACTUAL_TYPE_TO_SUFFIXES
+from ..const import ID_TO_DIRNODE_CACHE
 from ..exception import throw, P115FileNotFoundError
 from ..type import DirNode
-from ..util import posix_escape_name, share_extract_payload
+from ..util import posix_escape_name, share_extract_payload, _colored_name
 
 from .attr import normalize_attr, _get_id, update_resp_ancestors, overview_attr
 from .iter_nodes import iter_nodes
@@ -253,7 +253,7 @@ def ensure_path[D: dict](
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典，如果为 ...，则忽略
     :param path_already: 如果为 True，则说明 id_to_dirnode 中已经具备构建路径所需要的目录节点，所以不会再去拉取目录节点的信息
@@ -408,7 +408,7 @@ def iterdir(
     start: int = 0, 
     suffix: str = "", 
     type: int = 99, 
-    order: Literal["", "file_name", "file_size", "file_type", "user_utime", "user_ptime", "user_otime"] = "", 
+    order: str = "", 
     asc: Literal[0, 1] | bool = 1, 
     min_size: int = 0, 
     max_size: int = 0, 
@@ -442,7 +442,7 @@ def iterdir(
     start: int = 0, 
     suffix: str = "", 
     type: int = 99, 
-    order: Literal["", "file_name", "file_size", "file_type", "user_utime", "user_ptime", "user_otime"] = "", 
+    order: str = "", 
     asc: Literal[0, 1] | bool = 1, 
     min_size: int = 0, 
     max_size: int = 0, 
@@ -475,7 +475,7 @@ def iterdir(
     start: int = 0, 
     suffix: str = "", 
     type: int = 99, 
-    order: Literal["", "file_name", "file_size", "file_type", "user_utime", "user_ptime", "user_otime"] = "", 
+    order: str = "", 
     asc: Literal[0, 1] | bool = 1, 
     min_size: int = 0, 
     max_size: int = 0, 
@@ -516,6 +516,7 @@ def iterdir(
         - 5: 压缩包
         - 6: 应用
         - 7: 书籍
+        - 16: 字幕
         - 99: 所有文件
 
     :param order: 排序
@@ -526,6 +527,7 @@ def iterdir(
         - "user_utime": 修改时间
         - "user_ptime": 创建时间
         - "user_otime": 上一次打开时间
+        - "star_time": 打星标时间
 
     :param asc: 升序排列。0: 否，1: 是
     :param min_size: 最小的文件大小
@@ -551,7 +553,7 @@ def iterdir(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param cooldown: 冷却时间，单位为秒。如果为 None，则用默认值（非并发时为 0，并发时为 1/2）
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
@@ -754,7 +756,7 @@ def iter_dirs(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param cooldown: 冷却时间，单位为秒
@@ -812,7 +814,7 @@ def iter_files(
     first_page_size: int = 0, 
     suffix: str = "", 
     type: int = 99, 
-    order: Literal["", "file_name", "file_size", "file_type", "user_utime", "user_ptime", "user_otime"] = "", 
+    order: str = "", 
     asc: Literal[0, 1] = 1, 
     cur: Literal[0, 1] = 0, 
     min_size: int = 0, 
@@ -841,7 +843,7 @@ def iter_files(
     first_page_size: int = 0, 
     suffix: str = "", 
     type: int = 99, 
-    order: Literal["", "file_name", "file_size", "file_type", "user_utime", "user_ptime", "user_otime"] = "", 
+    order: str = "", 
     asc: Literal[0, 1] = 1, 
     cur: Literal[0, 1] = 0, 
     min_size: int = 0, 
@@ -869,7 +871,7 @@ def iter_files(
     first_page_size: int = 0, 
     suffix: str = "", 
     type: int = 99, 
-    order: Literal["", "file_name", "file_size", "file_type", "user_utime", "user_ptime", "user_otime"] = "", 
+    order: str = "", 
     asc: Literal[0, 1] = 1, 
     cur: Literal[0, 1] = 0, 
     min_size: int = 0, 
@@ -905,6 +907,7 @@ def iter_files(
         - 5: 压缩包
         - 6: 应用
         - 7: 书籍
+        - 16: 字幕
         - 99: 所有文件
 
     :param order: 排序
@@ -915,6 +918,7 @@ def iter_files(
         - "user_utime": 修改时间
         - "user_ptime": 创建时间
         - "user_otime": 上一次打开时间
+        - "star_time": 打星标时间
 
     :param asc: 升序排列。0: 否，1: 是
     :param min_size: 最小的文件大小
@@ -928,7 +932,7 @@ def iter_files(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param path_already: 如果为 True，则说明 id_to_dirnode 中已经具备构建路径所需要的目录节点，所以不会再去拉取目录节点的信息
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
@@ -1054,7 +1058,7 @@ def iter_files_skim(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param path_already: 如果为 True，则说明 id_to_dirnode 中已经具备构建路径所需要的目录节点，所以不会再去拉取目录节点的信息
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
@@ -1151,7 +1155,7 @@ def traverse_tree(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param cooldown: 冷却时间，单位为秒
@@ -1287,7 +1291,7 @@ def traverse_tree_dfs(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param cooldown: 冷却时间，单位为秒
@@ -1491,6 +1495,8 @@ def traverse_tree_line(
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
     with_id: bool = False, 
+    full_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
     colored: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
     cooldown: float = 0, 
@@ -1506,6 +1512,8 @@ def traverse_tree_line(
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
     with_id: bool = False, 
+    full_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
     colored: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
     cooldown: float = 0, 
@@ -1520,6 +1528,8 @@ def traverse_tree_line(
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
     with_id: bool = False, 
+    full_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
     colored: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
     cooldown: float = 0, 
@@ -1547,6 +1557,14 @@ def traverse_tree_line(
     :param client: 115 客户端或 cookies
     :param cid: 目录 id 或 pickcode
     :param with_id: 是否同时输出 id
+    :param full_path: 输出完整路径
+    :param escape: 对文件名进行转义
+
+        - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
+        - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
+        - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
+
     :param colored: 为文件和目录的添加一些控制字符，以便在命令行呈现醒目的颜色
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param cooldown: 冷却时间，单位为秒
@@ -1563,9 +1581,12 @@ def traverse_tree_line(
         else:
             yield Yield("\x1b[36m.\x1b[0m")
         prefixes: list[str] = []
+        getval = itemgetter("path") if full_path else itemgetter("name")
         with with_iter_next(traverse_tree_dfs(
             client, 
             cid, 
+            with_path=full_path, 
+            escape=escape, 
             id_to_dirnode=id_to_dirnode, 
             cooldown=cooldown, 
             max_workers=max_workers, 
@@ -1582,32 +1603,11 @@ def traverse_tree_line(
                 if with_id:
                     connector = f"{connector}{attr["id"]} "
                 is_dir = attr["is_dir"]
-                name = attr["name"]
+                name = getval(attr)
                 if colored:
-                    if is_dir:
-                        name = f"\x1b[36;1;4m{name}\x1b[0m"
-                    else:
-                        suffix_index = name.rfind(".")
-                        fg_color_str = ""
-                        if suffix_index > 0:
-                            suffix = name[suffix_index:].lower()
-                            if suffix in ACTUAL_TYPE_TO_SUFFIXES[1]:
-                                fg_color_str = "38;5;214;"
-                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[2]:
-                                fg_color_str = "32;"
-                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[3]:
-                                fg_color_str = "31;"
-                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[4]:
-                                fg_color_str = "34;"
-                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[5]:
-                                fg_color_str = "35;"
-                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[6]:
-                                fg_color_str = "38;5;166;"
-                            elif suffix in ACTUAL_TYPE_TO_SUFFIXES[7]:
-                                fg_color_str = "33;"
-                        name = f"\x1b[{fg_color_str}1;4m{name}\x1b[0m"
-                yield Yield(f"{prefix}{connector}{name}{"/"[:is_dir]}")
-                if attr["is_dir"]:
+                    name = _colored_name(name, is_dir)
+                yield Yield(f"{prefix}{connector}{name}")
+                if is_dir:
                     prefix = "    " if is_last else "│   "
                     try:
                         prefixes[depth-1] = prefix
@@ -1673,7 +1673,7 @@ def traverse_walk(
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
         - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
-        - 如果为 Callable，则用你所提供的调用，以或者转义后的名字
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param cooldown: 冷却时间，单位为秒
@@ -1832,6 +1832,8 @@ def search_iter(
     type: int = 0, 
     offset: int = 0, 
     page_size: int = 1000, 
+    ensure_file: None | bool = None, 
+    payload: None | Mapping = None, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     cooldown: float = 0, 
     app: str = "web", 
@@ -1849,6 +1851,8 @@ def search_iter(
     type: int = 0, 
     offset: int = 0, 
     page_size: int = 1000, 
+    ensure_file: None | bool = None, 
+    payload: None | Mapping = None, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     cooldown: float = 0, 
     app: str = "web", 
@@ -1865,6 +1869,8 @@ def search_iter(
     type: int = 0, 
     offset: int = 0, 
     page_size: int = 1000, 
+    ensure_file: None | bool = None, 
+    payload: None | Mapping = None, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     cooldown: float = 0, 
     app: str = "web", 
@@ -1890,10 +1896,11 @@ def search_iter(
         - 5: 压缩包
         - 6: 应用
         - 7: 书籍
+        - 16: 字幕
         - 99: 所有文件
 
     :param offset: 开始索引，从 0 开始，要求 <= 10,000
-    :param page_size: 分页大小，要求 `offset + page_size <= 10,000`
+    :param page_size: 分页大小，要求 ``offset + page_size <= 10,000``
     :param normalize_attr: 把数据进行转换处理，使之便于阅读
     :param cooldown: 冷却时间，单位为秒
     :param app: 使用指定 app（设备）的接口
@@ -1920,6 +1927,7 @@ def search_iter(
         offset = 9_999
     if page_size <= 0:
         page_size = 10_000
+    prior_payload = payload
     def gen_step():
         nonlocal page_size, offset
         payload = {
@@ -1929,6 +1937,10 @@ def search_iter(
             "limit": page_size, 
             "offset": offset, 
         }
+        if ensure_file is not None:
+            payload["fc"] = 2 if ensure_file else 1
+        if prior_payload:
+            payload.update(prior_payload)
         if isinstance(search_value, int):
             payload["file_label"] = search_value
         else:
@@ -1963,12 +1975,16 @@ def share_iterdir(
     cid: int | Mapping = 0, 
     page_size: int = 0, 
     start: int = 0, 
-    order: Literal["", "file_name", "file_size", "user_ptime"] = "", 
+    order: str = "", 
     asc: Literal[0, 1] = 1, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    with_ancestors: bool = False, 
+    with_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
+    ensure_file: None | bool = None, 
     cooldown: float = 0, 
-    app: str = "web", 
+    app: str = "android", 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -1982,12 +1998,16 @@ def share_iterdir(
     cid: int | Mapping = 0, 
     page_size: int = 0, 
     start: int = 0, 
-    order: Literal["", "file_name", "file_size", "user_ptime"] = "", 
+    order: str = "", 
     asc: Literal[0, 1] = 1, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    with_ancestors: bool = False, 
+    with_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
+    ensure_file: None | bool = None, 
     cooldown: float = 0, 
-    app: str = "web", 
+    app: str = "android", 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -2000,12 +2020,16 @@ def share_iterdir(
     cid: int | Mapping = 0, 
     page_size: int = 0, 
     start: int = 0, 
-    order: Literal["", "file_name", "file_size", "user_ptime"] = "", 
+    order: str = "", 
     asc: Literal[0, 1] = 1, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    with_ancestors: bool = False, 
+    with_path: bool = False, 
+    escape: None | bool | Callable[[str], str] = True, 
+    ensure_file: None | bool = None, 
     cooldown: float = 0, 
-    app: str = "web", 
+    app: str = "android", 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -2017,7 +2041,7 @@ def share_iterdir(
 
     :param client: 115 客户端或 cookies
     :param share_code: 分享码或链接
-    :param receive_code: 接收码
+    :param receive_code: 访问码
     :param cid: 目录的 id
     :param page_size: 分页大小
     :param start: 开始索引，从 0 开始
@@ -2033,6 +2057,19 @@ def share_iterdir(
     :param asc: 升序排列。0: 否，1: 是
     :param normalize_attr: 把数据进行转换处理，使之便于阅读
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param with_ancestors: 文件信息中是否要包含 "ancestors"
+    :param with_path: 是否输出完整路径 "path"
+    :param escape: 对文件名进行转义
+
+        - 如果为 None，则不处理
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
+
+    :param ensure_file: 是否确保为文件
+
+        - True: 必须是文件
+        - False: 必须是目录
+        - None: 可以是目录或文件
+
     :param cooldown: 冷却时间，单位为秒
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
@@ -2040,6 +2077,15 @@ def share_iterdir(
 
     :return: 迭代器，返回此目录内的文件信息（文件和目录）
     """
+    if isinstance(escape, bool):
+        if escape:
+            from posixpatht import escape
+        else:
+            escape = posix_escape_name
+    escape = cast(None | Callable[[str], str], escape)
+    if escape is not None:
+        from functools import lru_cache
+        escape = lru_cache(maxsize=None)(escape)
     if isinstance(cid, Mapping):
         cid = cast(int, cid["id"])
     if client is None:
@@ -2054,21 +2100,41 @@ def share_iterdir(
         share_snap = call_sleep(share_snap, duration=cooldown, async_=async_)
     if page_size <= 0:
         page_size = 1_000
+    payload = cast(dict, share_extract_payload(share_code))
+    if receive_code:
+        payload["receive_code"] = receive_code
+    if id_to_dirnode is None:
+        id_to_dirnode = ID_TO_DIRNODE_CACHE[payload["share_code"]]
+    elif id_to_dirnode is ...:
+        id_to_dirnode = {}
     def gen_step():
-        nonlocal id_to_dirnode
-        payload = cast(dict, share_extract_payload(share_code))
-        if receive_code:
-            payload["receive_code"] = receive_code
-        elif not payload.get("receive_code"):
-            resp = yield client.share_info(
+        if with_ancestors:
+            from .attr import share_get_ancestors
+            ancestors = yield share_get_ancestors(
+                client, 
                 payload["share_code"], 
+                payload.get("receive_code", ""), 
+                cid, 
+                id_to_dirnode=id_to_dirnode, 
                 async_=async_, 
                 **request_kwargs, 
             )
-            check_response(resp)
-            payload["receive_code"] = resp["data"]["receive_code"]
-        if id_to_dirnode is None:
-            id_to_dirnode = ID_TO_DIRNODE_CACHE[payload["share_code"]]
+        if with_path:
+            from .attr import share_get_path
+            if cid:
+                dir = yield share_get_path(
+                    client, 
+                    payload["share_code"], 
+                    payload.get("receive_code", ""), 
+                    cid, 
+                    escape=escape, 
+                    id_to_dirnode=id_to_dirnode, 
+                    async_=async_, 
+                    **request_kwargs, 
+                )
+                dir += "/"
+            else:
+                dir = "/"
         offset = start
         payload.update({
             "cid": cid, 
@@ -2077,7 +2143,6 @@ def share_iterdir(
             "asc": asc, 
             "o": order, 
         })
-        count = 0
         while True:
             resp = yield share_snap(
                 payload, 
@@ -2085,8 +2150,9 @@ def share_iterdir(
                 **request_kwargs, 
             )
             check_response(resp)
-            if count == (count := resp["data"]["count"]):
-                break
+            count = resp["data"]["count"]
+            if not count:
+                return
             for attr in resp["data"]["list"]:
                 attr["share_code"] = share_code
                 attr["receive_code"] = receive_code
@@ -2096,8 +2162,20 @@ def share_iterdir(
                         id_to_dirnode[oattr.id] = (oattr.name, oattr.parent_id)
                 if normalize_attr is not None:
                     attr = normalize_attr(attr)
-                yield Yield(attr)
-            offset += page_size
+                if ensure_file is None or ensure_file ^ attr["is_dir"]:
+                    if with_ancestors:
+                        attr["ancestors"] = [*ancestors, {
+                            "id": attr["id"], 
+                            "name": attr["name"], 
+                            "parent_id": attr["parent_id"], 
+                        }]
+                    if with_path:
+                        name = attr["name"]
+                        if escape:
+                            name = escape(name)
+                        attr["path"] = dir + name
+                    yield Yield(attr)
+            offset += len(resp["data"]["list"])
             if offset >= count:
                 break
             payload["offset"] = offset
@@ -2111,6 +2189,9 @@ def share_iter_files(
     receive_code: str = "", 
     cid: int | Mapping = 0, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    escape: None | Callable[[str], str] = None, 
+    with_root: bool = True, 
+    with_path: bool = False, 
     cooldown: float = 0, 
     app: str = "android", 
     *, 
@@ -2125,6 +2206,9 @@ def share_iter_files(
     receive_code: str = "", 
     cid: int | Mapping = 0, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    escape: None | Callable[[str], str] = None, 
+    with_root: bool = True, 
+    with_path: bool = False, 
     cooldown: float = 0, 
     app: str = "android", 
     *, 
@@ -2138,6 +2222,9 @@ def share_iter_files(
     receive_code: str = "", 
     cid: int | Mapping = 0, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    escape: None | Callable[[str], str] = None, 
+    with_root: bool = True, 
+    with_path: bool = False, 
     cooldown: float = 0, 
     app: str = "android", 
     *, 
@@ -2148,9 +2235,16 @@ def share_iter_files(
 
     :param client: 115 客户端或 cookies
     :param share_code: 分享码或链接
-    :param receive_code: 接收码
+    :param receive_code: 访问码
     :param cid: 顶层目录的 id，从此开始遍历
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典，如果为 ...，则忽略
+    :param escape: 对文件名进行转义
+
+        - 如果为 None，则不处理
+        - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
+
+    :param with_root: 相对路径 "relpath" 是否从根目录开始，如果为 False，则从次一级开始
+    :param with_path: 是否输出完整路径 "path"
     :param cooldown: 冷却时间，单位为秒
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
@@ -2173,29 +2267,37 @@ def share_iter_files(
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     if app in ("", "web", "desktop", "aps"):
-        share_info: Callable = client.share_info
         share_downlist: Callable = client.share_downlist
     else:
         share_downlist = partial(client.share_downlist_app, app=app)
-        share_info = client.share_info_app
     def gen_step():
         nonlocal id_to_dirnode
         payload = cast(dict, share_extract_payload(share_code))
         if receive_code:
             payload["receive_code"] = receive_code
-        elif not payload["receive_code"]:
-            resp = yield share_info(
-                payload["share_code"], 
-                app=app, 
-                async_=async_, 
-                **request_kwargs, 
-            )
-            check_response(resp)
-            payload["receive_code"] = resp["data"]["receive_code"]
         if id_to_dirnode is None:
             id_to_dirnode = ID_TO_DIRNODE_CACHE[payload["share_code"]]
-        def load_cid_snap_first(cid, /):
+        def load_cid_snap_first(cid: int, reldir: str = "", dir: str = ""):
             payload["cid"] = cid
+            if reldir:
+                reldir += "/"
+            if dir:
+                dir += "/"
+            elif not cid:
+                dir = "/"
+            elif with_path:
+                from .attr import share_get_path
+                dir = yield share_get_path(
+                    client, 
+                    payload["share_code"], 
+                    payload.get("receive_code", ""), 
+                    cid, 
+                    escape=escape, 
+                    id_to_dirnode=id_to_dirnode, 
+                    async_=async_, 
+                    **request_kwargs, 
+                )
+                dir += "/"
             with with_iter_next(share_iterdir(
                 client, 
                 **payload, 
@@ -2207,12 +2309,18 @@ def share_iter_files(
             )) as get_next:
                 while True:
                     attr = yield get_next()
+                    name = attr["name"]
+                    if escape is not None:
+                        name = escape(name)
                     if attr.get("is_dir"):
-                        yield from load_cid(attr["id"])
+                        yield from load_cid(attr["id"], reldir+name, dir + name if with_path else "")
                     else:
-                        attr["path"] = "/" + attr["name"]
+                        attr["relpath"] = reldir + name
+                        if with_path:
+                            attr["path"] = dir + name
                         yield Yield(attr)
-        def load_cid(cid: int, /):
+        top_id = cid
+        def load_cid(cid: int, reldir: str = "", dir: str = ""):
             payload["cid"] = cid
             resp = yield share_downlist(
                 payload, 
@@ -2220,9 +2328,31 @@ def share_iter_files(
                 **request_kwargs, 
             )
             if resp.get("errno") == 4100030:
-                yield from load_cid_snap_first(cid)
+                yield from load_cid_snap_first(cid, reldir, dir)
             else:
                 check_response(resp)
+                start_index = 0
+                if top_id != cid or not with_root:
+                    start_index = len(resp["data"]["name"]) + 1
+                if reldir:
+                    reldir += "/"
+                if dir:
+                    dir += "/"
+                elif not cid:
+                    dir = "/"
+                elif with_path:
+                    from .attr import share_get_path
+                    dir = yield share_get_path(
+                        client, 
+                        payload["share_code"], 
+                        payload.get("receive_code", ""), 
+                        cid, 
+                        escape=escape, 
+                        id_to_dirnode=id_to_dirnode, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    )
+                    dir += "/"
                 for info in resp["data"]["list"]:
                     fid, _, hash = info["fid"].partition("_")
                     attr: dict = {"id": int(fid)}
@@ -2230,10 +2360,28 @@ def share_iter_files(
                         attr["hash"] = hash
                     if "fn" in info:
                         attr["size"] = int(info["si"])
-                        attr["name"] = info["fn"]
-                        attr["path"] = f"/{info['pt']}/{info['fn']}"
+                        name = info["fn"]
+                        reldir2 = info["pt"]
+                        if start_index:
+                            reldir2 = reldir2[start_index:]
+                        if escape is None:
+                            if reldir2:
+                                reldir2 += "/"
+                            relpath2 = reldir2 + name
+                        else:
+                            relpath2 = "/".join(map(escape, (*reldir2.split("/"), name)))
+                        attr["relpath"] = reldir + relpath2
+                        if with_path:
+                            attr["path"] = dir + relpath2
                     else:
-                        attr["dir"] = "/" + info["pt"]
+                        reldir2 = info["pt"]
+                        if start_index:
+                            reldir2 = reldir2[start_index:]
+                        if escape is not None:
+                            reldir2 = "/".join(map(escape, reldir2.split("/")))
+                        attr["reldir"] = reldir + reldir2
+                        if with_path:
+                            attr["dir"] = dir + reldir2
                     yield Yield(attr)
         if cid:
             yield from load_cid(cid)
@@ -2250,9 +2398,11 @@ def share_search_iter(
     search_value: str = ".", 
     cid: int | Mapping = 0, 
     suffix: str = "", 
-    type: int = 99, 
+    type: int = 0, 
     offset: int = 0, 
     page_size: int = 1000, 
+    ensure_file: None | bool = None, 
+    payload: None | Mapping = None, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     cooldown: float = 0, 
     *, 
@@ -2268,9 +2418,11 @@ def share_search_iter(
     search_value: str = ".", 
     cid: int | Mapping = 0, 
     suffix: str = "", 
-    type: int = 99, 
+    type: int = 0, 
     offset: int = 0, 
     page_size: int = 1000, 
+    ensure_file: None | bool = None, 
+    payload: None | Mapping = None, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     cooldown: float = 0, 
     *, 
@@ -2285,9 +2437,11 @@ def share_search_iter(
     search_value: str = ".", 
     cid: int | Mapping = 0, 
     suffix: str = "", 
-    type: int = 99, 
+    type: int = 0, 
     offset: int = 0, 
     page_size: int = 1000, 
+    ensure_file: None | bool = None, 
+    payload: None | Mapping = None, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     cooldown: float = 0, 
     *, 
@@ -2298,7 +2452,7 @@ def share_search_iter(
 
     :param client: 115 客户端或 cookies
     :param share_code: 分享码或链接
-    :param receive_code: 接收码
+    :param receive_code: 访问码
     :param search_value: 搜索关键词，搜索到的文件名必须包含这个字符串
     :param cid: 目录 id
     :param suffix: 后缀名（优先级高于 type）
@@ -2311,10 +2465,18 @@ def share_search_iter(
         - 5: 压缩包
         - 6: 应用
         - 7: 书籍
+        - 16: 字幕
         - 99: 所有文件
 
     :param offset: 开始索引，从 0 开始，要求 <= 10,000
-    :param page_size: 分页大小，要求 `offset + page_size <= 10,000`
+    :param page_size: 分页大小，要求 ``offset + page_size <= 10,000``
+    :param ensure_file: 是否确保为文件
+
+        - True: 必须是文件
+        - False: 必须是目录
+        - None: 可以是目录或文件
+
+    :param payload: 其它查询参数（优先级较高）
     :param normalize_attr: 把数据进行转换处理，使之便于阅读
     :param cooldown: 冷却时间，单位为秒
     :param async_: 是否异步
@@ -2335,19 +2497,14 @@ def share_search_iter(
     share_search: Callable = client.share_search
     if cooldown > 0:
         share_search = call_sleep(share_search, duration=cooldown, async_=async_)
+    prior_payload = payload
     def gen_step():
         nonlocal page_size, offset
         payload = cast(dict, share_extract_payload(share_code))
         if receive_code:
             payload["receive_code"] = receive_code
-        elif not payload.get("receive_code"):
-            resp = yield client.share_info(
-                payload["share_code"], 
-                async_=async_, 
-                **request_kwargs, 
-            )
-            check_response(resp)
-            payload["receive_code"] = resp["data"]["receive_code"]
+        if ensure_file is not None:
+            payload["fc"] = 2 if ensure_file else 1
         payload.update(
             cid=cid, 
             search_value=search_value, 
@@ -2356,6 +2513,8 @@ def share_search_iter(
             limit=page_size, 
             offset=offset, 
         )
+        if prior_payload:
+            payload.update(prior_payload)
         while offset < 10_000:
             if offset + page_size > 10_000:
                 page_size = 10_000 - offset
@@ -2369,11 +2528,11 @@ def share_search_iter(
             data_list = resp["data"]["list"]
             if not data_list:
                 return
-            elif normalize_attr is None:
+            if normalize_attr is None:
                 yield YieldFrom(data_list)
             else:
                 yield YieldFrom(map(normalize_attr, data_list))
-            offset += page_size
+            offset += len(data_list)
             payload["offset"] = offset
     return run_gen_step_iter(gen_step, async_)
 
