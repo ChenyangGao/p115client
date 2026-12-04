@@ -2,9 +2,9 @@
 #!/usr/bin/env python3
 
 __all__ = [
-    "attr", "ancestors", "path", "listdir", "treedir", 
-    "search", "pic_url", "url", "m3u8", "music", "video", 
-    "download", 
+    "attr", "ancestors", "path", "listdir", "treedir", "listfile", 
+    "search", "pic_url", "url", "m3u8", "music", "video", "download", 
+    "listshare", 
 ]
 
 from argparse import ArgumentParser
@@ -211,9 +211,8 @@ def listdir(client: P115Client, argv: str | list[str]):
         share_code_value = payload["share_code"]
     if (value := args.value) is None:
         value = next(filter_pos_int(clipboard_get().split()), "")
-    getval = itemgetter(("name", "path")[args.full_path])
     if share_code:
-        id = share_get_id(client, **payload, value=value)
+        id = share_get_id(client, **payload, value=value, ensure_file=False)
         key = (share_code_value, id)
         if key in CACHE_SHARE_CID_TO_CHILDREN:
             it = CACHE_SHARE_CID_TO_CHILDREN[key]
@@ -226,14 +225,15 @@ def listdir(client: P115Client, argv: str | list[str]):
         for a in it:
             print(json_dumps(a), flush=True)
     else:
-        for a in it:
+        getval = itemgetter(("name", "path")[args.full_path])
+        for i, a in enumerate(it, 1):
             name = getval(a)
-            print(a["id"], _colored_name(name, a["is_dir"]), flush=True)
+            print(f"[\x1b[1m{i}\x1b[0m]", a["id"], _colored_name(name, a["is_dir"]), flush=True)
 
 
 # TODO: 支持 share
 def treedir(client: P115Client, argv: str | list[str]):
-    parser = ArgumentParser(prog="罗列目录树，可获取名字")
+    parser = ArgumentParser(prog="罗列目录树")
     parser.add_argument("value", nargs="?", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
     parser.add_argument("-f", "--full-path", action="store_true", help="显示完整路径")
     parser.add_argument("-fi", "--show-full-info", action="store_true", help="输出完整信息字典")
@@ -265,6 +265,50 @@ def treedir(client: P115Client, argv: str | list[str]):
         print(f"\n{n_dirs} directories, {n_files} files, took {time()-start_t:.6f} seconds")
 
 
+# TODO: 应当支持各种筛选参数
+def listfile(client: P115Client, argv: str | list[str]):
+    parser = ArgumentParser(prog="罗列所有文件（不含目录）")
+    parser.add_argument("value", nargs="?", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
+    parser.add_argument("-s", "--share-code", help="分享码、分享口令或者分享链接")
+    parser.add_argument("-f", "--full-path", action="store_true", help="显示完整路径")
+    parser.add_argument("-fi", "--show-full-info", action="store_true", help="输出完整信息字典")
+    parser.add_argument("-r", "--recursive", action="store_true", help="是否穿透目录树")
+
+    if isinstance(argv, str):
+        argv = shlex_split(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit:
+        return
+
+    full_path = args.full_path
+    recursive = args.recursive
+    if (value := args.value) is None:
+        value = next(filter_pos_int(clipboard_get().split()), "")
+    if share_code := args.share_code:
+        id = share_get_id(client, share_code, value=value, ensure_file=False)
+        if recursive:
+            it = share_iter_files(client, share_code, cid=id, with_path=full_path)
+        else:
+            it = share_iterdir(client, share_code, cid=id, with_path=full_path, ensure_file=True)
+    else:
+        id = get_id(client, value=value, ensure_file=False)
+        if recursive:
+            it = iter_files_skim(client, id, with_path=full_path)
+        else:
+            from .tool import iterdir
+            it = iterdir(client, id, hold_top=True, ensure_file=True)
+    if args.show_full_info:
+        for a in it:
+            print(json_dumps(a), flush=True)
+    else:
+        getval = itemgetter(("name", "path")[args.full_path])
+        for i, a in enumerate(it, 1):
+            name = getval(a)
+            print(f"[\x1b[1m{i}\x1b[0m]", a["id"], _colored_name(name, a["is_dir"]), flush=True)
+
+
+# TODO: 应当支持各种筛选参数
 def search(client: P115Client, argv: str | list[str]):
     parser = ArgumentParser(prog="搜索，支持网盘和分享")
     parser.add_argument("value", nargs="?", default=".", help="关键词")
@@ -318,9 +362,9 @@ def search(client: P115Client, argv: str | list[str]):
         for a in islice(it, number):
             print(json_dumps(a), flush=True)
     else:
-        for a in islice(it, number):
+        for i, a in enumerate(islice(it, number), 1):
             name = a["name"]
-            print(a["id"], _colored_name(name, a["is_dir"]), flush=True)
+            print(f"[\x1b[1m{i}\x1b[0m]", a["id"], _colored_name(name, a["is_dir"]), flush=True)
 
 
 def pic_url(client: P115Client, argv: str | list[str]):
@@ -521,6 +565,7 @@ def video(client: P115Client, argv: str | list[str]):
 
 
 # TODO: 增加 rich 进度条
+# TODO: 最终要把失败的条目罗列出来，且有序号
 def download(client: P115Client, argv: str | list[str]):
     parser = ArgumentParser("下载文件或目录")
     parser.add_argument("value", nargs="?", default="", help="115 网盘的目录的路径、id 或者 pickcode")
@@ -640,6 +685,37 @@ def upload(client: P115Client, argv: str | list[str]):
         return
 
     ...
+
+
+def listshare(client: P115Client, argv: str | list[str]):
+    parser = ArgumentParser(prog="罗列你的所有分享")
+    parser.add_argument("-sc", "--show-cancel-share", action="store_true", help="显示已经删除的分享")
+    parser.add_argument("-fi", "--show-full-info", action="store_true", help="输出完整信息字典")
+
+    if isinstance(argv, str):
+        argv = shlex_split(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit:
+        return
+
+    sharelist = client.share.list(show_cancel_share=args.show_cancel_share)
+    if args.show_full_info:
+        for info in sharelist:
+            print(json_dumps(info), flush=True)
+    else:
+        length = len(str(len(sharelist)))
+        for i, info in enumerate(sharelist, 1):
+            match info["share_state"]:
+                case 0:
+                    style = "33"
+                case 1:
+                    style = "32"
+                case 4:
+                    style = "2"
+                case _:
+                    style = "35"
+            print(f"[\x1b[1m{str(i).rjust(length)}\x1b[0m] \x1b[31m{info["share_code"]}\x1b[0m \x1b[1;4;{style}m{info["share_title"]}\x1b[0m", flush=True)
 
 
 if "TERMUX_VERSION" in environ:
@@ -1031,4 +1107,3 @@ elif system() == "Windows":
     __all__.extend(("play_video", "play_music", "play"))
 
 # TODO: 增加 %download, %upload，上传和下载允许指定数据库，以便下次继续，下载时，即使被和谐也能成功
-# TODO: 各种命令，尽量支持 share，特别是下载和罗列

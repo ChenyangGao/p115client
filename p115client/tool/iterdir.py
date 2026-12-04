@@ -2355,12 +2355,12 @@ def share_iter_files(
                     dir += "/"
                 for info in resp["data"]["list"]:
                     fid, _, hash = info["fid"].partition("_")
-                    attr: dict = {"id": int(fid)}
+                    attr: dict = {"id": int(fid), "is_dir": False}
                     if hash:
                         attr["hash"] = hash
                     if "fn" in info:
                         attr["size"] = int(info["si"])
-                        name = info["fn"]
+                        attr["name"] = name = info["fn"]
                         reldir2 = info["pt"]
                         if start_index:
                             reldir2 = reldir2[start_index:]
