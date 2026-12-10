@@ -720,6 +720,7 @@ def iter_dirs(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = 0, 
     app: str = "android", 
@@ -736,6 +737,7 @@ def iter_dirs(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = 0, 
     app: str = "android", 
@@ -751,6 +753,7 @@ def iter_dirs(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = 0, 
     app: str = "android", 
@@ -772,6 +775,7 @@ def iter_dirs(
         - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param keep_order: 是否保留先后顺序，允许乱序会更快
     :param cooldown: 冷却时间，单位为秒
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -786,6 +790,8 @@ def iter_dirs(
         id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
     elif id_to_dirnode is ... and (with_path or with_ancestors):
         id_to_dirnode = {}
+    if with_path or with_ancestors:
+        keep_order = True
     cid = _get_id(cid)
     from .iter_nodes import iter_download_nodes
     attrs = iter_download_nodes(
@@ -793,6 +799,7 @@ def iter_dirs(
         cid, 
         files=False, 
         id_to_dirnode=id_to_dirnode, 
+        keep_order=keep_order, 
         cooldown=cooldown, 
         max_workers=max_workers, 
         app=app, 
@@ -801,7 +808,6 @@ def iter_dirs(
     )
     if with_path or with_ancestors:
         def gen_step(attrs, /):
-            attrs = yield collect(attrs)
             yield YieldFrom(ensure_path(
                 client, 
                 attrs, 
@@ -1021,6 +1027,7 @@ def iter_files_skim(
     escape: None | bool | Callable[[str], str] = True, 
     path_already: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1039,6 +1046,7 @@ def iter_files_skim(
     escape: None | bool | Callable[[str], str] = True, 
     path_already: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1056,6 +1064,7 @@ def iter_files_skim(
     escape: None | bool | Callable[[str], str] = True, 
     path_already: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1079,6 +1088,7 @@ def iter_files_skim(
 
     :param path_already: 如果为 True，则说明 ``id_to_dirnode`` 中已经具备构建路径所需要的目录节点，所以不会再去拉取目录节点的信息
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param keep_order: 是否保留先后顺序，允许乱序会更快
     :param cooldown: 冷却时间，单位为秒
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -1098,6 +1108,7 @@ def iter_files_skim(
             cid, 
             ensure_name=True, 
             use_supervision=use_supervision, 
+            keep_order=keep_order, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             app=app, 
@@ -1125,6 +1136,7 @@ def traverse_tree(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1142,6 +1154,7 @@ def traverse_tree(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1158,6 +1171,7 @@ def traverse_tree(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1180,6 +1194,7 @@ def traverse_tree(
         - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param keep_order: 是否保留先后顺序，允许乱序会更快
     :param cooldown: 冷却时间，单位为秒
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -1213,6 +1228,7 @@ def traverse_tree(
             ensure_name=True, 
             use_supervision=use_supervision, 
             id_to_dirnode=id_to_dirnode, 
+            keep_order=keep_order, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             app=app, 
@@ -1227,6 +1243,7 @@ def traverse_tree(
                 with_path=with_path, 
                 escape=escape, 
                 id_to_dirnode=id_to_dirnode, 
+                keep_order=keep_order, 
                 cooldown=cooldown, 
                 max_workers=max_workers, 
                 async_=async_, 
@@ -1402,7 +1419,7 @@ def traverse_tree_dfs(
             ensure_name=True, 
             use_supervision=use_supervision, 
             id_to_dirnode=id_to_dirnode, 
-            ordered=True, 
+            keep_order=True, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             app=app, 
@@ -1791,7 +1808,7 @@ def traverse_walk(
             ensure_name=True, 
             use_supervision=use_supervision, 
             id_to_dirnode=id_to_dirnode, 
-            ordered=True, 
+            keep_order=True, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             app=app, 
@@ -1875,6 +1892,7 @@ def search_iter(
     suffix: str = "", 
     type: int = 0, 
     offset: int = 0, 
+    first_page_size: int = 0, 
     page_size: int = 1000, 
     ensure_file: None | bool = None, 
     payload: None | Mapping = None, 
@@ -1894,6 +1912,7 @@ def search_iter(
     suffix: str = "", 
     type: int = 0, 
     offset: int = 0, 
+    first_page_size: int = 0, 
     page_size: int = 1000, 
     ensure_file: None | bool = None, 
     payload: None | Mapping = None, 
@@ -1912,6 +1931,7 @@ def search_iter(
     suffix: str = "", 
     type: int = 0, 
     offset: int = 0, 
+    first_page_size: int = 0, 
     page_size: int = 1000, 
     ensure_file: None | bool = None, 
     payload: None | Mapping = None, 
@@ -1944,6 +1964,7 @@ def search_iter(
         - 99: 所有文件
 
     :param offset: 开始索引，从 0 开始，要求 <= 10,000
+    :param first_page_size: 首次拉取的分页大小，如果 <= 0，则和 `page_size` 相同
     :param page_size: 分页大小，要求 ``offset + page_size <= 10,000``
     :param normalize_attr: 把数据进行转换处理，使之便于阅读
     :param cooldown: 冷却时间，单位为秒
@@ -1967,18 +1988,20 @@ def search_iter(
         fs_search = call_sleep(fs_search, duration=cooldown, async_=async_)
     if offset < 0:
         offset = 0
-    elif offset >= 10_000:
-        offset = 9_999
     if page_size <= 0:
         page_size = 10_000
+    if first_page_size <= 0:
+        first_page_size = page_size
     prior_payload = payload
     def gen_step():
         nonlocal page_size, offset
+        if offset >= 10_000:
+            return
         payload = {
             "cid": _get_id(cid), 
             "suffix": suffix, 
             "type": type, 
-            "limit": page_size, 
+            "limit": first_page_size, 
             "offset": offset, 
         }
         if ensure_file is not None:
@@ -1998,6 +2021,14 @@ def search_iter(
                 async_=async_, 
                 **request_kwargs, 
             )
+            if ensure_file and get_first(resp, "errno", "errNo", default=0) == 20021:
+                if "suffix" in payload:
+                    payload.pop("suffix")
+                    resp = yield fs_search(
+                        payload, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    )
             check_response(resp)
             data_list = resp["data"]
             if not data_list:
@@ -2010,6 +2041,7 @@ def search_iter(
             if offset >= resp["count"]:
                 break
             payload["offset"] = offset
+            payload["limit"] = page_size
     return run_gen_step_iter(gen_step, async_)
 
 
@@ -2690,6 +2722,7 @@ def share_search_iter(
     suffix: str = "", 
     type: int = 0, 
     offset: int = 0, 
+    first_page_size: int = 0, 
     page_size: int = 1000, 
     ensure_file: None | bool = None, 
     payload: None | Mapping = None, 
@@ -2710,6 +2743,7 @@ def share_search_iter(
     suffix: str = "", 
     type: int = 0, 
     offset: int = 0, 
+    first_page_size: int = 0, 
     page_size: int = 1000, 
     ensure_file: None | bool = None, 
     payload: None | Mapping = None, 
@@ -2729,6 +2763,7 @@ def share_search_iter(
     suffix: str = "", 
     type: int = 0, 
     offset: int = 0, 
+    first_page_size: int = 0, 
     page_size: int = 1000, 
     ensure_file: None | bool = None, 
     payload: None | Mapping = None, 
@@ -2759,6 +2794,7 @@ def share_search_iter(
         - 99: 所有文件
 
     :param offset: 开始索引，从 0 开始，要求 <= 10,000
+    :param first_page_size: 首次拉取的分页大小，如果 <= 0，则和 `page_size` 相同
     :param page_size: 分页大小，要求 ``offset + page_size <= 10,000``
     :param ensure_file: 是否确保为文件
 
@@ -2780,16 +2816,18 @@ def share_search_iter(
         client = P115Client(client)
     if offset < 0:
         offset = 0
-    elif offset >= 10_000:
-        offset = 9_999
     if page_size <= 0:
         page_size = 1_000
+    if first_page_size <= 0:
+        first_page_size = page_size
     share_search: Callable = client.share_search
     if cooldown > 0:
         share_search = call_sleep(share_search, duration=cooldown, async_=async_)
     prior_payload = payload
     def gen_step():
         nonlocal page_size, offset
+        if offset >= 10_000:
+            return
         payload = cast(dict, share_extract_payload(share_code))
         if receive_code:
             payload["receive_code"] = receive_code
@@ -2800,7 +2838,7 @@ def share_search_iter(
             search_value=search_value, 
             suffix=suffix, 
             type=type, 
-            limit=page_size, 
+            limit=first_page_size, 
             offset=offset, 
         )
         if prior_payload:
@@ -2814,6 +2852,14 @@ def share_search_iter(
                 async_=async_, 
                 **request_kwargs, 
             )
+            if ensure_file and get_first(resp, "errno", "errNo", default=0) == 20021:
+                if "suffix" in payload:
+                    payload.pop("suffix")
+                    resp = yield share_search(
+                        payload, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    )
             check_response(resp)
             data_list = resp["data"]["list"]
             if not data_list:
@@ -2826,6 +2872,7 @@ def share_search_iter(
             if offset >= resp["count"]:
                 break
             payload["offset"] = offset
+            payload["limit"] = page_size
     return run_gen_step_iter(gen_step, async_)
 
 
@@ -3138,6 +3185,7 @@ def iter_3_ancestor_names(
 def iter_keyed_ids[K](
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
+    keep_order: bool = False, 
     max_workers: None | int = None, 
     *, 
     async_: Literal[False] = False, 
@@ -3148,6 +3196,7 @@ def iter_keyed_ids[K](
 def iter_keyed_ids[K](
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
+    keep_order: bool = False, 
     max_workers: None | int = None, 
     *, 
     async_: Literal[True], 
@@ -3157,6 +3206,7 @@ def iter_keyed_ids[K](
 def iter_keyed_ids[K](
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
+    keep_order: bool = False, 
     max_workers: None | int = None, 
     *, 
     async_: Literal[False, True] = False, 
@@ -3189,6 +3239,7 @@ def iter_keyed_ids[K](
 
     :param client: 115 客户端或 cookies
     :param cid: 待被遍历的目录 id 或 pickcode
+    :param keep_order: 是否保留先后顺序，允许乱序会更快
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -3204,6 +3255,7 @@ def iter_keyed_ids[K](
             cid, 
             files=True, 
             get_raw=True, 
+            keep_order=keep_order, 
             max_workers=max_workers, 
             async_=async_, 
             **request_kwargs, 
@@ -3280,7 +3332,7 @@ def iter_keyed_dupfiles[K](
     :return: 迭代器，返回 key 和 重复文件信息 的元组
     """
     if is_skim:
-        call: Callable = iter_files_skim
+        call: Callable = partial(iter_files_skim, keep_order=True)
     else:
         call = iter_files
     return iter_keyed_dups(

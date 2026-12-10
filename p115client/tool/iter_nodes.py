@@ -272,8 +272,9 @@ def iter_download_nodes(
     ensure_name: bool = False, 
     use_supervision: bool = False, 
     get_raw: bool = False, 
+    start_depth: int = 0, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
-    ordered: bool = False, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_page: int = 0, 
     max_workers: None | int = 0, 
@@ -292,8 +293,9 @@ def iter_download_nodes(
     ensure_name: bool = False, 
     use_supervision: bool = False, 
     get_raw: bool = False, 
+    start_depth: int = 0, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
-    ordered: bool = False, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_page: int = 0, 
     max_workers: None | int = 0, 
@@ -311,8 +313,9 @@ def iter_download_nodes(
     ensure_name: bool = False, 
     use_supervision: bool = False, 
     get_raw: bool = False, 
+    start_depth: int = 0, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
-    ordered: bool = False, 
+    keep_order: bool = False, 
     cooldown: float = 0, 
     max_page: int = 0, 
     max_workers: None | int = 0, 
@@ -330,8 +333,9 @@ def iter_download_nodes(
     :param ensure_name: 确保返回数据中有 "name" 字段
     :param use_supervision: 如果为 True，则调用 ``client.fs_supervison_list``，虽然稍慢，但会得到更多信息（"is_collect" 和 "type" 等）
     :param get_raw: 返回原始数据
+    :param start_depth: 开始深度，在此深度之前，先用 ``p115client.tool.iterdir()``
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
-    :param ordered: 是否按 page 升序输出
+    :param keep_order: 是否保留先后顺序，允许乱序会更快
     :param cooldown: 接口调用冷却时间，单位：秒
     :param max_page: 最大页数，如果 <= 0，则不作限定。如果可调用，不接受参数时，直接调用它以获取最大页数，否则，接受 call 的返回数据来获取最大页数
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
@@ -393,67 +397,72 @@ def iter_download_nodes(
     is_multi = True
     if isinstance(pickcodes, (int, str, Mapping)):
         pickcode = _get_pickcode(client, pickcodes)
-        if pickcode:
-            is_multi = False
+        if not pickcode or start_depth > 0:
+            pickcodes = pickcode,
         else:
-            pickcodes = ()
+            is_multi = False
     else:
         pickcodes = tuple(dict.fromkeys(_get_pickcode(client, pc) for pc in pickcodes))
         if not pickcodes or "" in pickcodes:
-            pickcodes = ()
+            pickcodes = "",
         elif len(pickcodes) == 1:
             pickcode = pickcodes[0]
-            is_multi = False
+            if is_multi := start_depth > 0:
+                pickcodes = pickcode,
     if is_multi:
         from .iterdir import iterdir
         def gen_step():
-            nonlocal pickcodes
+            nonlocal pickcodes, start_depth
             pickcodes = cast(Sequence[str], pickcodes)
-            if not pickcodes:
+            if not pickcodes or start_depth > 0:
+                pcs = pickcodes
                 pickcodes = []
                 add_pickcode = pickcodes.append
                 attrs: list[dict] = []
                 add_attr = attrs.append
-                with with_iter_next(iterdir(
-                    client, 
-                    ensure_file=None if files else False, 
-                    normalize_attr=normalize_attr_simple, 
-                    id_to_dirnode=id_to_dirnode, 
-                    raise_for_changed_count=True, 
-                    app="web", 
-                    async_=async_, 
-                    **request_kwargs, 
-                )) as get_next:
-                    while True:
-                        attr = yield get_next()
-                        if get_raw:
-                            if attr["is_dir"]:
-                                if not files:
+                for pc in pcs:
+                    with with_iter_next(iterdir(
+                        client, 
+                        pc, 
+                        ensure_file=None if files else False, 
+                        normalize_attr=normalize_attr_simple, 
+                        id_to_dirnode=id_to_dirnode, 
+                        raise_for_changed_count=True, 
+                        app="web", 
+                        async_=async_, 
+                        **request_kwargs, 
+                    )) as get_next:
+                        while True:
+                            attr = yield get_next()
+                            if get_raw:
+                                if attr["is_dir"]:
+                                    if not files:
+                                        add_attr({
+                                            "fid": attr["id"], 
+                                            "fn": attr["name"], 
+                                            "pid": attr["parent_id"], 
+                                        })
+                                    add_pickcode(attr["pickcode"])
+                                elif files:
                                     add_attr({
-                                        "fid": attr["id"], 
-                                        "fn": attr["name"], 
                                         "pid": attr["parent_id"], 
+                                        "pc": attr["pickcode"], 
+                                        "fn": attr["name"], 
+                                        "fs": attr["size"], 
+                                        "sha1": attr["sha1"], 
                                     })
-                                add_pickcode(attr["pickcode"])
-                            elif files:
-                                add_attr({
-                                    "pid": attr["parent_id"], 
-                                    "pc": attr["pickcode"], 
-                                    "fn": attr["name"], 
-                                    "fs": attr["size"], 
-                                    "sha1": attr["sha1"], 
-                                })
-                        else:
-                            if attr["is_dir"]:
-                                if not files:
+                            else:
+                                if attr["is_dir"]:
+                                    if not files:
+                                        add_attr(attr)
+                                    add_pickcode(attr["pickcode"])
+                                elif files:
                                     add_attr(attr)
-                                add_pickcode(attr["pickcode"])
-                            elif files:
-                                add_attr(attr)
-                if attrs:
-                    yield Yield(attrs)
-                del add_pickcode, attrs, add_attr
-            if ordered:
+                    if attrs:
+                        yield Yield(attrs)
+                    del add_pickcode, attrs, add_attr
+            start_depth -= 1
+            if keep_order or start_depth > 0:
                 for pickcode in pickcodes:
                     yield YieldFrom(iter_download_nodes(
                         client, 
@@ -462,8 +471,9 @@ def iter_download_nodes(
                         files=files, 
                         ensure_name=ensure_name, 
                         get_raw=get_raw, 
+                        start_depth=start_depth, 
                         id_to_dirnode=id_to_dirnode, 
-                        ordered=True, 
+                        keep_order=keep_order, 
                         cooldown=cooldown, 
                         max_workers=max_workers,  
                         app=app, 
@@ -485,6 +495,12 @@ def iter_download_nodes(
                     while True:
                         resp = yield get_next()
                         check_response(resp)
+                        if id_to_dirnode is not ... and id_to_dirnode:
+                            info = resp["data"]["root"]
+                            cid = int(info["fid"])
+                            name = info["fn"]
+                            if (t := id_to_dirnode.get(cid)) and name != t[0]:
+                                id_to_dirnode[cid] = (name, t[1])
                         if ls := resp.get("list"):
                             yield Yield(ls)
     else:
@@ -497,7 +513,7 @@ def iter_download_nodes(
                 page_size=page_size, 
                 max_page=max_page, 
                 key_page_size="per_page", 
-                ordered=ordered, 
+                keep_order=keep_order, 
                 cooldown=cooldown, 
                 max_workers=max_workers, 
                 async_=async_, # type: ignore
@@ -505,6 +521,12 @@ def iter_download_nodes(
                 while True:
                     resp = yield get_next()
                     check_response(resp)
+                    if id_to_dirnode is not ... and id_to_dirnode:
+                        info = resp["data"]["root"]
+                        cid = int(info["fid"])
+                        name = info["fn"]
+                        if (t := id_to_dirnode.get(cid)) and name != t[0]:
+                            id_to_dirnode[cid] = (name, t[1])
                     if ls := resp.get("list"):
                         yield Yield(ls)
     it = run_gen_step_iter(gen_step, async_)

@@ -264,7 +264,7 @@ data = await check_response(client.method(payload, async_=True))
 
 一些进一步的封装工具可能是必要的，特别是能整合 web、app 和 open 接口的通用版本，以及在若干次试验后，配置出的最有效、最能规避风控的组合。
 
-https://p115client.readthedocs.io/en/latest/reference/tool/
+[https://p115client.readthedocs.io/en/latest/reference/tool/](https://p115client.readthedocs.io/en/latest/reference/tool/)
 
 ```python
 from p115client import tool
@@ -274,7 +274,7 @@ from p115client import tool
 
 我还写了几篇文章，介绍了 <kbd>p115client</kbd> 的一些实践案例。
 
-https://p115client.readthedocs.io/en/latest/example/
+[https://p115client.readthedocs.io/en/latest/example/](https://p115client.readthedocs.io/en/latest/example/)
 
 这些文章的内容，也可能随着版本的更新而变得错误，请自行验证判断。
 

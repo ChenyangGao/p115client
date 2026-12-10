@@ -1681,6 +1681,7 @@ def get_id_to_sha1(
     sha1: str, 
     size: int = -1, 
     cid: int | str = 0, 
+    recursive: bool = True, 
     app: str = "web", 
     *, 
     async_: Literal[False] = False, 
@@ -1693,6 +1694,7 @@ def get_id_to_sha1(
     sha1: str, 
     size: int = -1, 
     cid: int | str = 0, 
+    recursive: bool = True, 
     app: str = "web", 
     *, 
     async_: Literal[True], 
@@ -1704,6 +1706,7 @@ def get_id_to_sha1(
     sha1: str, 
     size: int = -1, 
     cid: int | str = 0, 
+    recursive: bool = True, 
     app: str = "web", 
     *, 
     async_: Literal[False, True] = False, 
@@ -1718,6 +1721,7 @@ def get_id_to_sha1(
     :param sha1: 文件的 sha1 哈希值（hex 或 base32 编码）
     :param size: 文件大小
     :param cid: 顶层目录 id
+    :param recursive: 如果为 False，只搜索直属一级，否则搜索目录树
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -1731,35 +1735,38 @@ def get_id_to_sha1(
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     def gen_step():
-        search: None | Callable = None
-        if not isinstance(client, P115Client) or app == "open":
-            search = client.fs_search_open
-        elif app in ("", "web", "desktop", "aps"):
-            if not cid and size < 0:
-                resp: dict = yield client.fs_shasearch(sha1, async_=async_, **request_kwargs)
-                check_response(resp)
-                attr = normalize_attr(resp["data"])
-                return P115ID(attr["id"], attr, about="sha1", sha1=sha1)
-            else:
-                search = client.fs_search
-        else:
-            search = partial(client.fs_search_app, app=app)
-        if search is not None:
-            payload = {"cid": cid, "fc": 0, "limit": 100, "search_value": sha1}
-            for offset in range(0, 10_000, 100):
-                if offset and resp["count"] <= offset:
-                    break
-                payload["offset"] = offset
-                resp = yield search(payload, async_=async_, **request_kwargs)
-                check_response(resp)
-                for attr in map(normalize_attr, resp["data"]):
-                    if attr["sha1"] != sha1:
-                        break
-                    if size < 0 or attr["size"] == size:
-                        return P115ID(attr["id"], attr, about="sha1", sha1=sha1)
+        if not cid and size < 0 and isinstance(client, P115Client) and app in ("", "web", "desktop", "aps"):
+            resp: dict = yield client.fs_shasearch(sha1, async_=async_, **request_kwargs)
+            check_response(resp)
+            attr = normalize_attr(resp["data"])
+            return P115ID(attr["id"], attr, about="sha1", sha1=sha1)
+        from .iterdir import search_iter
+        with with_iter_next(search_iter(
+            client, 
+            search_value=sha1, 
+            cid=cid, 
+            first_page_size=10, 
+            page_size=1110, 
+            ensure_file=True, 
+            async_=async_, 
+            **request_kwargs, 
+        )) as get_next:
+            while True:
+                attr = yield get_next()
+                if attr["sha1"] == sha1 and (recursive or attr["parent_id"] == cid) and (
+                    size < 0 or attr["size"] == size
+                ):
+                    return P115ID(attr["id"], attr, about="sha1", sha1=sha1)
         throw(
             errno.ENOENT, 
-            {"state": False, "user_id": client.user_id, "sha1": sha1, "size": size, "cid": cid, "error": "not found"}, 
+            {
+                "state": False, 
+                "user_id": client.user_id, 
+                "sha1": sha1, 
+                "size": size, 
+                "cid": cid, 
+                "error": "not found", 
+            }, 
         )
     return run_gen_step(gen_step, async_)
 
@@ -1831,35 +1838,41 @@ def get_id_to_name(
         client = P115Client(client)
     cid = to_id(cid)
     def gen_step():
-        if not isinstance(client, P115Client) or app == "open":
-            search: Callable = client.fs_search_open
-        elif app in ("", "web", "desktop", "aps"):
-            search = client.fs_search
-        else:
-            search = partial(client.fs_search_app, app=app)
-        payload = {"cid": cid, "limit": 10_000, "search_value": name}
+        from .iterdir import search_iter
+        suffix = ""
         if ensure_file:
-            payload["fc"] = 2
             suffix = name.rpartition(".")[-1]
-            if suffix.isalnum():
-                payload["suffix"] = suffix
-        elif ensure_file is False:
-            payload["fc"] = 1
-        resp: dict = yield search(payload, async_=async_, **request_kwargs)
-        if ensure_file and get_first(resp, "errno", "errNo", default=0) == 20021:
-            payload.pop("suffix")
-            resp = yield search(payload, async_=async_, **request_kwargs)
-        check_response(resp)
-        for attr in map(normalize_attr, resp["data"]):
-            if attr["name"] == name and (recursive or attr["parent_id"] == cid) and (
-                not ensure_file or 
-                size < 0 or 
-                attr["size"] == size
-            ):
-                return P115ID(attr["id"], attr, about="name", name=name)
+            if not suffix.isalnum():
+                suffix = ""
+        with with_iter_next(search_iter(
+            client, 
+            search_value=name, 
+            cid=cid, 
+            first_page_size=10, 
+            page_size=1110, 
+            suffix=suffix, 
+            ensure_file=ensure_file, 
+            async_=async_, 
+            **request_kwargs, 
+        )) as get_next:
+            while True:
+                attr = yield get_next()
+                if attr["name"] == name and (recursive or attr["parent_id"] == cid) and (
+                    not ensure_file or 
+                    size < 0 or 
+                    attr["size"] == size
+                ):
+                    return P115ID(attr["id"], attr, about="name", name=name)
         throw(
             errno.ENOENT, 
-            {"state": False, "user_id": client.user_id, "name": name, "size": size, "cid": cid, "error": "not found"}, 
+            {
+                "state": False, 
+                "user_id": client.user_id, 
+                "name": name, 
+                "size": size, 
+                "cid": cid, 
+                "error": "not found", 
+            }, 
         )
     return run_gen_step(gen_step, async_)
 
@@ -2010,10 +2023,11 @@ def share_get_attr(
             payload["state"] = False
             raise throw(errno.ENOENT, payload)
         is_dir = not info["url"]
+        name = info["fn"]
         attr = {
             "is_dir": is_dir, 
             "id": int(info["fid"]), 
-            "name": info["fn"], 
+            "name": name, 
             "size": int(info["fs"]), 
         }
         if not is_dir:
@@ -2023,12 +2037,20 @@ def share_get_attr(
                 attr["parent_id"] = ans[1]
             else:
                 from .iterdir import share_search_iter
+                suffix = ""
+                if not is_dir:
+                    suffix = name.rpartition(".")[-1]
+                    if not suffix.isalnum():
+                        suffix = ""
                 with with_iter_next(share_search_iter(
                     client, 
                     share_code=payload["share_code"], 
                     receive_code=payload.get("receive_code", ""), 
-                    search_value=attr["name"], 
+                    search_value=name, 
+                    suffix=suffix, 
                     ensure_file=not is_dir, 
+                    first_page_size=10, 
+                    page_size=1110, 
                     async_=async_, 
                     **request_kwargs, 
                 )) as get_next:
@@ -2036,8 +2058,8 @@ def share_get_attr(
                         attr_full = yield get_next()
                         if is_dir and id_to_dirnode is not ...:
                             id_to_dirnode[attr_full["id"]] = (attr_full["name"], attr_full["parent_id"])
-                        attr_full.pop("name_show", None)
                         if attr_full["id"] == attr["id"]:
+                            attr_full.pop("name_show", None)
                             attr.update(attr_full)
                             break
         return attr
@@ -2266,7 +2288,7 @@ def share_get_id(
     async_: Literal[False, True] = False, 
     **request_kwargs, 
 ) -> int | Coroutine[Any, Any, int]:
-    """对分享链接，获取 id
+    """分享：获取 id
 
     .. note::
         优先级，``name > path > value``
@@ -2424,7 +2446,7 @@ def share_get_id_to_path(
     async_: Literal[False, True] = False, 
     **request_kwargs, 
 ) -> int | Coroutine[Any, Any, int]:
-    """对分享链接，获取 path 对应的 id
+    """分享：获取 path 对应的 id
 
     :param client: 115 客户端或 cookies
     :param share_code: 分享码、分享口令或者分享链接
@@ -2552,7 +2574,7 @@ def share_get_id_to_name(
     receive_code: str = "", 
     name: str = "", 
     size: int = -1, 
-    cid: int | str = 0, 
+    cid: int = 0, 
     ensure_file: None | bool = None, 
     *, 
     async_: Literal[False] = False, 
@@ -2566,7 +2588,7 @@ def share_get_id_to_name(
     receive_code: str = "", 
     name: str = "", 
     size: int = -1, 
-    cid: int | str = 0, 
+    cid: int = 0, 
     ensure_file: None | bool = None, 
     *, 
     async_: Literal[True], 
@@ -2579,16 +2601,16 @@ def share_get_id_to_name(
     receive_code: str = "", 
     name: str = "", 
     size: int = -1, 
-    cid: int | str = 0, 
+    cid: int = 0, 
     ensure_file: None | bool = None, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
 ) -> P115ID | Coroutine[Any, Any, P115ID]:
-    """对分享链接，获取 sha1 对应的文件的 id
+    """分享：获取 name 对应的文件或目录的 id
 
     .. caution::
-        这个函数并不会检查输入的 ``name`` 是否合法
+        这个函数使用搜索来定位文件属性，且不会检查输入的 ``name`` 是否合法，所以即使存在，也可能失败
 
     :param client: 115 客户端或 cookies
     :param share_code: 分享码、分享口令或者分享链接
@@ -2614,37 +2636,43 @@ def share_get_id_to_name(
     def gen_step():
         if not name:
             return 0
-        search = client.share_search
-        payload = cast(dict, share_extract_payload(share_code))
-        if receive_code:
-            payload["receive_code"] = receive_code
-        payload.update({
-            "cid": cid, 
-            "limit": 10_000, 
-            "search_value": name, 
-        })
+        from .iterdir import share_search_iter
+        suffix = ""
         if ensure_file:
-            payload["fc"] = 2
             suffix = name.rpartition(".")[-1]
-            if suffix.isalnum():
-                payload["suffix"] = suffix
-        elif ensure_file is False:
-            payload["fc"] = 1
-        resp: dict = yield search(payload, async_=async_, **request_kwargs)
-        if ensure_file and get_first(resp, "errno", "errNo", default=0) == 20021:
-            payload.pop("suffix")
-            resp = yield search(payload, async_=async_, **request_kwargs)
-        check_response(resp)
-        for attr in map(normalize_attr, resp["data"]["list"]):
-            if attr["name"] == name and (
-                not ensure_file or 
-                size < 0 or 
-                attr["size"] == size
-            ):
-                return P115ID(attr["id"], attr, about="name", name=name)
+            if not suffix.isalnum():
+                suffix = ""
+        with with_iter_next(share_search_iter(
+            client, 
+            share_code, 
+            receive_code, 
+            search_value=name, 
+            cid=cid, 
+            ensure_file=ensure_file, 
+            suffix=suffix, 
+            first_page_size=10, 
+            page_size=1110, 
+            async_=async_, 
+            **request_kwargs, 
+        )) as get_next:
+            while True:
+                attr = yield get_next()
+                if attr["name"] == name and (
+                    not ensure_file or 
+                    size < 0 or 
+                    attr["size"] == size
+                ):
+                    return P115ID(attr["id"], attr, about="name", name=name)
         throw(
             errno.ENOENT, 
-            {"state": False, "share_code": share_code, "name": name, "size": size, "cid": cid, "error": "not found"}, 
+            {
+                "state": False, 
+                "share_code": share_code, 
+                "name": name, 
+                "size": size, 
+                "cid": cid, 
+                "error": "not found", 
+            }, 
         )
     return run_gen_step(gen_step, async_)
 
@@ -2683,7 +2711,7 @@ def share_get_parent_id(
     async_: Literal[False, True] = False, 
     **request_kwargs, 
 ) -> int | Coroutine[Any, Any, int]:
-    """获取父目录 id
+    """分享：获取父目录 id
 
     :param client: 115 客户端或 cookies
     :param share_code: 分享码、分享口令或者分享链接

@@ -2492,24 +2492,11 @@ class P115OpenClient(ClientRequestMixin):
         try:
             return get_stable_point(self.user_id)
         except KeyError:
-            resp = self.fs_files({"show_dir": 1, "limit": 1, "cid": 0})
+            self.fs_mkdir("云下载")
+            resp = self.fs_files({"show_dir": 1, "limit": 1, "cid": 0, "cur": 1})
             check_response(resp)
-            if resp["data"]:
-                info = resp["data"][0]
-                pickcode = info["pc"]
-            else:
-                if hasattr(self, "upload_file_sample"):
-                    resp = self.upload_file_sample(b"", "U_120_0")
-                    check_response(resp)
-                    pickcode = resp["data"]["pick_code"]
-                else:
-                    resp = self.upload_file(b"", filename="test")
-                    pickcode = resp["data"]["pickcode"]
-                    try:
-                        self.fs_delete(self.to_id(pickcode))
-                    except Exception:
-                        pass
-            return set_stable_point(self.user_id, pickcode)
+            info = resp["data"][0]
+            return set_stable_point(self.user_id, info["pc"])
 
     @overload
     def refresh_access_token(

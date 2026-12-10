@@ -73,7 +73,7 @@ else:
         pass
     else:
         def clipboard_get() -> str:
-            return paste()
+            return paste() or ""
 
 
 CACHE_SHARE_ID_TO_ATTR: dict[tuple[str, int], dict] = {}
@@ -99,7 +99,7 @@ def attr(client: P115Client, argv: str | list[str]):
         payload = share_extract_payload(share_code)
         share_code_value = payload["share_code"]
     if not (values := args.values):
-        values = filter_pos_int(clipboard_get().split())
+        values = list(filter_pos_int(clipboard_get().split()))
     show_number = args.show_number
     length = len(values)
     for i, value in enumerate(values, 1):
@@ -147,7 +147,7 @@ def ancestors(client: P115Client, argv: str | list[str]):
         payload = share_extract_payload(share_code)
         share_code_value = payload["share_code"]
     if not (values := args.values):
-        values = filter_pos_int(clipboard_get().split())
+        values = list(filter_pos_int(clipboard_get().split()))
     show_number = args.show_number
     length = len(values)
     for i, value in enumerate(values, 1):
@@ -195,7 +195,7 @@ def path(client: P115Client, argv: str | list[str]):
         payload = share_extract_payload(share_code)
         share_code_value = payload["share_code"]
     if not (values := args.values):
-        values = filter_pos_int(clipboard_get().split())
+        values = list(filter_pos_int(clipboard_get().split()))
     show_number = args.show_number
     length = len(values)
     for i, value in enumerate(values, 1):
@@ -376,7 +376,7 @@ def listfile(client: P115Client, argv: str | list[str]):
                 print(a["id"], _colored_name(name, a["is_dir"]), flush=True)
 
 
-# TODO: 应当支持各种筛选参数，以及索引范围
+# TODO: 应当支持各种筛选参数
 def search(client: P115Client, argv: str | list[str]):
     parser = ArgumentParser(prog="搜索，支持网盘和分享")
     parser.add_argument("value", nargs="?", default=".", help="关键词")
@@ -385,8 +385,9 @@ def search(client: P115Client, argv: str | list[str]):
     parser.add_argument("-sf", "--suffix", default="", help="后缀，即扩展名")
     parser.add_argument("-tp", "--type", default=0, type=int, help="文件类型")
     parser.add_argument("-fc", default=0, type=int, choices=(0, 1, 2), help="筛选文件或目录：0:全部（默认） 1:只显示目录 2:只显示文件")
-    parser.add_argument("-a", "--app", default="web", help="使用指定 app（设备）的接口")
-    parser.add_argument("-n", "--number", default=0, type=int, help="获取数据条数，最大 10,000")
+    parser.add_argument("-a", "--app", default="android", help="使用指定 app（设备）的接口")
+    parser.add_argument("-o", "--offset", default=0, type=int, help="开始索引，范围 0-9,999")
+    parser.add_argument("-l", "--limit", default=0, type=int, help="获取数据条数，最大 10,000")
     parser.add_argument("-fi", "--show-full-info", action="store_true", help="输出完整信息字典")
     parser.add_argument("-n", "--show-number", action="store_true", help="显示编号")
 
@@ -404,9 +405,14 @@ def search(client: P115Client, argv: str | list[str]):
     ensure_file = (None, False, True)[args.fc]
     show_number = args.show_number
     app = args.app
-    number = args.number
-    if number <= 0:
-        number = 10_000
+    offset = args.offset
+    if offset < 0:
+        offset = 0
+    elif offset >= 10_000:
+        return
+    limit = args.limit
+    if limit <= 0:
+        limit = 10_000
     if share_code := args.share_code:
         from .tool import share_search_iter
         it = share_search_iter(
@@ -416,7 +422,8 @@ def search(client: P115Client, argv: str | list[str]):
             cid=cid, 
             suffix=suffix, 
             type=type, 
-            page_size=number, 
+            offset=offset, 
+            page_size=limit, 
             ensure_file=ensure_file, 
         )
     else:
@@ -428,22 +435,23 @@ def search(client: P115Client, argv: str | list[str]):
             suffix=suffix, 
             type=type, 
             app=app, 
-            page_size=number, 
+            offset=offset, 
+            page_size=limit, 
             ensure_file=ensure_file, 
         )
     if args.show_full_info:
-        for i, a in enumerate(islice(it, number), 1):
+        for i, a in enumerate(islice(it, limit), 1):
             if show_number:
                 print(f"[\x1b[1m{i}\x1b[0m]", json_dumps(a), flush=True)
             else:
                 print(json_dumps(a), flush=True)
     else:
-        for i, a in enumerate(islice(it, number), 1):
+        for i, a in enumerate(islice(it, limit), 1):
             name = a["name"]
             if show_number:
                 print(f"[\x1b[1m{i}\x1b[0m]", a["id"], _colored_name(name, a["is_dir"]), flush=True)
             else:
-                print(_colored_name(name, a["is_dir"]), flush=True)
+                print(a["id"], _colored_name(name, a["is_dir"]), flush=True)
 
 
 def url(client: P115Client, argv: str | list[str]):
@@ -465,7 +473,7 @@ def url(client: P115Client, argv: str | list[str]):
     user_agent = args.user_agent
     app = args.app
     if not (values := args.values):
-        values = filter_pos_int(clipboard_get().split())
+        values = list(filter_pos_int(clipboard_get().split()))
     show_number = args.show_number
     length = len(values)
     for i, value in enumerate(values, 1):
@@ -509,7 +517,7 @@ def pic_url(client: P115Client, argv: str | list[str]):
     from .util import is_valid_sha1
 
     if not (values := args.values):
-        values = filter_pos_int(clipboard_get().split())
+        values = list(filter_pos_int(clipboard_get().split()))
     show_number = args.show_number
     i = 0
     for value in values:
@@ -578,7 +586,7 @@ def m3u8(client: P115Client, argv: str | list[str]):
         return
 
     if not (values := args.values):
-        values = filter_pos_int(clipboard_get().split())
+        values = list(filter_pos_int(clipboard_get().split()))
     user_agent = args.user_agent
     app = args.app
     show_number = args.show_number
@@ -612,7 +620,7 @@ def music(client: P115Client, argv: str | list[str]):
     app = args.app
     get_url = client.download_url_music
     if not (values := args.values):
-        values = filter_pos_int(clipboard_get().split())
+        values = list(filter_pos_int(clipboard_get().split()))
     show_number = args.show_number
     length = len(values)
     for i, value in enumerate(values, 1):
@@ -643,7 +651,7 @@ def video(client: P115Client, argv: str | list[str]):
     user_agent = args.user_agent
     app = args.app
     if not (values := args.values):
-        values = filter_pos_int(clipboard_get().split())
+        values = list(filter_pos_int(clipboard_get().split()))
     show_number = args.show_number
     length = len(values)
     for i, value in enumerate(values, 1):
@@ -1425,3 +1433,4 @@ elif system() == "Windows":
 
     __all__.extend(("play_video", "play_music", "play"))
 
+# TODO: 再增加一个命令，可以在命令行罗列文件系统，并且可以打开文件，用 textual 实现

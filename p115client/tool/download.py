@@ -3,7 +3,7 @@
 
 __all__ = [
     "get_url", "get_pic_url", "get_doc_url", "get_image_url", "get_music_url", 
-    "get_video_url", "get_m3u8_urls", "get_sub_url", "iter_urls", 
+    "get_video_url", "get_m3u8_urls", "get_sub_url", "get_sub_urls", "iter_urls", 
     "iter_urls_for_subtitles", "download_file", "get_remaining_open_count", 
 ]
 __doc__ = "这个模块提供了一些和下载有关的函数"
@@ -753,6 +753,64 @@ def get_sub_url(
 
 
 @overload
+def get_sub_urls(
+    client: str | PathLike | P115Client | P115OpenClient, 
+    pickcode: str | int | Mapping, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> dict:
+    ...
+@overload
+def get_sub_urls(
+    client: str | PathLike | P115Client | P115OpenClient, 
+    pickcode: str | int | Mapping, 
+    app: str = "web", 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> Coroutine[Any, Any, dict]:
+    ...
+def get_sub_urls(
+    client: str | PathLike | P115Client | P115OpenClient, 
+    pickcode: str | int | Mapping, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> dict | Coroutine[Any, Any, dict]:
+    """获取和文件同一个目录下的字幕链接
+
+    :param client: 115 客户端或 cookies
+    :param pickcode: 提取码或者 id
+    :param app: 使用指定 app（设备）的接口
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 链接
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    if not isinstance(client, P115Client) or app == "open":
+        fs_video_subtitle: Callable = client.fs_video_subtitle_open
+    elif app in ("", "web", "desktop", "aps"):
+        fs_video_subtitle = client.fs_video_subtitle
+    else:
+        fs_video_subtitle = client.fs_video_subtitle_app
+        request_kwargs["app"] = app
+    def gen_step():
+        resp = yield fs_video_subtitle(
+            _get_pickcode(client, pickcode), 
+            async_=async_, 
+            **request_kwargs, 
+        )
+        check_response(resp)
+        return resp["data"]
+    return run_gen_step(gen_step, async_)
+
+
+@overload
 def iter_urls(
     client: str | PathLike | P115Client | P115OpenClient, 
     pickcodes: int | str | Mapping | Iterator[int | str | Mapping] = 0, 
@@ -1256,5 +1314,4 @@ def get_remaining_open_count(
             return len(cache)
     return run_gen_step(gen_step, async_)
 
-# TODO: 实现一个函数，用来获取 m3u8 列表，并且按照分辨率从低到高排列（或者反过来）
 # TODO: 实现一个 get_media_url 函数，根据文件名，自动分发具体到函数以获取 url，如果都不行，就退化到 client.download_url
