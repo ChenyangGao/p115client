@@ -42,7 +42,7 @@ from filewrap import to_bytes_view, SupportsRead
 from http_request import complete_url as make_url, SupportsGeturl
 from http_response import get_status_code
 from httpfile import HTTPFileReader, AsyncHTTPFileReader
-from iterutils import run_gen_step
+from iterutils import foreach, run_gen_step
 loads: Callable
 dumps: Callable[..., bytes]
 try:
@@ -70,7 +70,9 @@ from .exception import (
     P115OperationalError, P115DownloadFileNotFoundError, 
 )
 from .type import P115Cookies, P115URL
-from .util import complete_url, share_extract_payload, normalize_pickcode
+from .util import (
+    complete_url, share_extract_payload, normalize_pickcode, unescape_115_charref, 
+)
 
 
 CRE_SET_COOKIE: Final = re_compile(r"[0-9a-f]{32}=[0-9a-f]{32}.*")
@@ -537,6 +539,9 @@ def check_response(resp: dict | Awaitable[dict], /) -> dict | Coroutine[Any, Any
 class ClientRequestMixin:
     app_id: int = 0
     cookies_path: PurePath
+
+    def __index__(self, /) -> int:
+        return self.user_id
 
     @locked_cacheproperty
     def cookies(self, /) -> CookieJar:
@@ -4730,7 +4735,7 @@ class P115OpenClient(ClientRequestMixin):
 
         :param pid: 上传文件到此目录的 id 或 pickcode，或者指定的 target（格式为 f"U_{aid}_{pid}" 或 f"S_{share_id}_{pid}"，但若 ``aid != 1``，则会报参数错误）
         :param share_id: 共享 id
-        :param filename: 文件名，如果为空，则会自动确定
+        :param filename: 文件名，如果为空，则会自动确定，可以是任何字符串，包括 /<>"
         :param filesha1: 文件的 sha1，如果为空，则会自动确定
         :param filesize: 文件大小，如果为 -1，则会自动确定
         :param dirname: 保存目录，是在 ``pid`` 对应目录下的相对路径，默认为 ``pid`` 所对应目录本身
@@ -8651,9 +8656,6 @@ class P115Client(P115OpenClient):
         .. caution::
             不允许直接从根目录获取，因为根目录没有 ``pickcode``
 
-        .. note::
-            服务端大概采取的是深度优先遍历（但每一层的排序依据未明）。前期极快，越往后越慢。
-
         :payload:
             - pickcode: str 💡 提取码
             - page: int = 1 💡 第几页
@@ -8710,9 +8712,6 @@ class P115Client(P115OpenClient):
 
         .. caution::
             不允许直接从根目录获取，因为根目录没有 ``pickcode``
-
-        .. note::
-            服务端大概采取的是深度优先遍历（但每一层的排序依据未明）。前期极快，越往后越慢。
 
         .. tip::
             如果 ``app`` 不是 "chrome"，那么会多一个字段 "sha1"，虽依然没有文件名，但有 "fs"（文件大小），搭配 "sha1" 可以用于检测文件重复
@@ -8774,9 +8773,6 @@ class P115Client(P115OpenClient):
         .. caution::
             不允许直接从根目录获取，因为根目录没有 ``pickcode``
 
-        .. note::
-            服务端大概采取的是深度优先遍历（每一层好像分别根据创建时间升序排列）。前期极快，越往后越慢。
-
         :payload:
             - pickcode: str 💡 提取码
             - page: int = 1 💡 第几页
@@ -8833,9 +8829,6 @@ class P115Client(P115OpenClient):
 
         .. caution::
             不允许直接从根目录获取，因为根目录没有 ``pickcode``
-
-        .. note::
-            服务端大概采取的是深度优先遍历（每一层好像分别根据创建时间升序排列）。前期极快，越往后越慢。
 
         :payload:
             - pickcode: str 💡 提取码
@@ -9063,13 +9056,18 @@ class P115Client(P115OpenClient):
                     if strict:
                         raise
                 data = resp.get("data", resp)
+                if "data" in data:
+                    data = next(iter(data["data"].values()))
+                    data["is_download"] = True
+                    check_response(data)
                 return P115URL(
                     data.get("file_url", ""), 
                     id=int(data["file_id"]), 
-                    pickcode=pickcode, 
+                    pickcode=data["pickcode"], 
                     name=data["file_name"], 
+                    sha1=data["sha1"], 
                     size=int(data["file_size"]), 
-                    is_dir=not resp["state"], 
+                    is_dir=not data["sha1"], 
                     headers=resp["headers"], 
                 )
             else:
@@ -9437,42 +9435,95 @@ class P115Client(P115OpenClient):
                 async_=async_, 
                 **request_kwargs, 
             )
-        if isinstance(pickcodes, (int, str)):
-            pickcodes = self.to_pickcode(pickcodes)
-        else:
-            pickcodes = ",".join(map(self.to_pickcode, pickcodes))
         def gen_step():
-            resp = yield self.download_url_app(
-                pickcodes, 
-                user_agent=user_agent, 
-                async_=async_, 
-                **request_kwargs, 
-            )
-            resp["pickcode"] = pickcodes
-            resp["is_download"] = True
-            data = resp.get("data")
-            if not data:
-                resp["state"] = False
-                resp["errno"] = resp.get("errno") or 50015
-                resp.setdefault("message", "文件不存在、是目录或者不支持此操作")
+            nonlocal pickcodes
             urls: dict[int, P115URL] = {}
-            if resp.get("errno") != 50003:
-                check_response(resp)
-                for fid, info in data.items():
-                    url = info["url"]
-                    if strict and not url:
-                        continue
-                    fid = int(fid)
-                    urls[fid] = P115URL(
-                        url["url"] if url else "", 
-                        id=fid, 
-                        pickcode=info["pick_code"], 
-                        name=info["file_name"], 
-                        size=int(info["file_size"]), 
-                        sha1=info["sha1"], 
-                        is_dir=not url, 
-                        headers=resp["headers"], 
+            if app in ("", "web", "desktop", "aps"):
+                if isinstance(pickcodes, (int, str)):
+                    pickcodes = str(pickcodes)
+                else:
+                    pickcodes = ",".join(map(str, pickcodes))
+                pcs = {to_id(pc): pc for pc in pickcodes.strip(",").split(",") if pc}
+                if not pcs:
+                    return urls
+                ids: list[int] = []
+                from .util import is_valid_id
+                for fid, pc in pcs.items():
+                    if is_valid_id(pc):
+                        ids.append(fid)
+                if ids:
+                    from .tool import iter_nodes_by_file_skim
+                    yield foreach(
+                        lambda a: pcs.__setitem__(a["id"], a["pickcode"]), 
+                        iter_nodes_by_file_skim(
+                            self, 
+                            ids, 
+                            async_=async_, 
+                            **request_kwargs, 
+                        ), 
                     )
+                pickcodes = ",".join(pcs.values())
+                if len(pcs) == 1:
+                    pickcodes += ",0"
+                resp = yield self.download_url_web(
+                    pickcodes, 
+                    user_agent=user_agent, 
+                    async_=async_, 
+                    **request_kwargs, 
+                )
+                resp["pickcode"] = pickcodes
+                resp["is_download"] = True
+                check_response(resp)
+                headers = resp["headers"]
+                for pc, info in resp["data"]["data"].items():
+                    if info["state"]:
+                        fid = to_id(pc)
+                        urls[fid] = P115URL(
+                            info.get("file_url", ""), 
+                            id=fid, 
+                            pickcode=info["pickcode"], 
+                            name=info["file_name"], 
+                            sha1=info["sha1"], 
+                            size=int(info["file_size"]), 
+                            is_dir=not info["sha1"], 
+                            headers=headers, 
+                        )
+            else:
+                if isinstance(pickcodes, (int, str)):
+                    pickcodes = self.to_pickcode(pickcodes)
+                else:
+                    pickcodes = ",".join(map(self.to_pickcode, pickcodes))
+                resp = yield self.download_url_app(
+                    pickcodes, 
+                    user_agent=user_agent, 
+                    async_=async_, 
+                    **request_kwargs, 
+                )
+                resp["pickcode"] = pickcodes
+                resp["is_download"] = True
+                data = resp.get("data")
+                if not data:
+                    resp["state"] = False
+                    resp["errno"] = resp.get("errno") or 50015
+                    resp.setdefault("message", "文件不存在、是目录或者不支持此操作")
+                if resp.get("errno") != 50003:
+                    check_response(resp)
+                    headers = resp["headers"]
+                    for fid, info in data.items():
+                        url = info["url"]
+                        if strict and not url:
+                            continue
+                        fid = int(fid)
+                        urls[fid] = P115URL(
+                            url["url"] if url else "", 
+                            id=fid, 
+                            pickcode=info["pick_code"], 
+                            name=info["file_name"], 
+                            size=int(info["file_size"]), 
+                            sha1=info["sha1"], 
+                            is_dir=not url, 
+                            headers=headers, 
+                        )
             return urls
         return run_gen_step(gen_step, async_)
 
@@ -9630,7 +9681,24 @@ class P115Client(P115OpenClient):
         POST https://webapi.115.com/files/download
 
         .. note::
-            如果 ``method="GET"``，最大允许下载 200 MB 的文件，如果是 ``method="POST"``(默认)，则不限
+            ``method="GET"`` 时，有以下几点特性：
+
+            - 最大允许下载 200 MB 的文件，不能下载已删除的
+            - 查询参数 ``local=1``，获得的下载链接仅绑定请求时的 "user-agent"，无需 "cookie"
+            - 查询参数 ``local=0&dl=1``，可以从响应中提取 "file_url_302" 字段，得到一个链接（只能被访问一次，但无需 cookies），用指定的 "user-agent" 访问此链接，可以得到 JSON 响应，可从中获得最终的下载链接，会此前的 "user-agent"
+            - 查询参数 ``local=0&dl=0``（默认），获得的下载链接不仅绑定请求时的 "user-agent"，还需要将响应头中的 "set-cookie" 作为 "cookie" 传回
+
+        .. note::
+            ``method="POST"`` 时，有以下几点特性：
+
+            - 不限大小，但不能下载已删除的
+            - 似乎不支持 ``local`` 查询参数
+            - 当传递单个提取码时，提取码可以自由地从 id 生成，不需要和实际的一致
+                - 查询参数 ``dl=0``（默认），获得的下载链接不仅绑定请求时的 "user-agent"，还需要将响应头中的 "set-cookie" 作为 "cookie" 传回
+                - 查询参数 ``dl=1``，有 BUG，响应头中没有传回 "set-cookie"，导致链接不可用，而且行为上 ``method="GET"`` 也不一致，并不返回 302 链接
+            - 当传递多个提取码时，提取码必须和实际的一致，不能由自己随意生成，不然会提示文件不存在或已删除，行为类似 ``P115Client.fs_supervision_list``
+                - 查询参数 ``dl=1``，有 BUG，会提示参数错误，也可能是还需要其余参数
+                - 响应中可获得多组 302 链接，通过 "file_url" 字段，请求时需要保持 "user-agent" 一致，只能被访问一次
 
         .. note::
             即使文件违规，或者 ``aid=12``，也可以正常获取链接；但若已经永久删除，即 ``aid=120``，则不能获取链接，此时，若文件违规但 <=200MB，请用 ``client.download_url_web2``，若不违规，请用 ``client.download_url_app(app="os_windows")``
@@ -9641,16 +9709,10 @@ class P115Client(P115OpenClient):
         .. tip::
             可以获取单个文件或目录的信息，但不含 "parent_id"，最好只用于目录，如果是文件耗时会稍久
 
-        .. todo:
-            有个 bug 待官方修复：电脑客户端用 POST 请求，和 web 端 GET 请求的处理逻辑不一致
-
-            1. 如果指定 local=0&dl=1，没有 file_url_302 字段，而 GET 请求是有的，可以用于 302 重定向
-            2. 如果指定 local=1，获取的下载链接里面有 f=3，但响应头中没有 set-cookie，导致链接根本打不开，而 web 端 GET 请求时，f=1，就不用管 set-cookie
-
         :payload:
-            - pickcode: str
-            - local: 0 | 1 = 1
-            - dl: 0 | 1 = 0 💡 （``local=0``时）如果不为 0，则需要从响应中提取 "file_url_302" 字段，得到一个链接（只能被访问一次，但无需 cookies），然后访问此链接，才能从中获得最终的下载链接
+            - pickcode: str    💡 提取码，只有当 ``method="POST"``，才接受多个，用逗号 "," 隔开
+            - local: 0 | 1 = 1 💡 如果为 1，响应没有 "set-cookie" 头，当 ``method="POST"`` 时似乎无效
+            - dl: 0 | 1 = 0    💡 如果为 1，通过请求 "file_url_302" 字段给的链接，可获取下载链接，当 ``method="POST"`` 时似乎有 BUG
             - from_play: 0 | 1 = <default>
         """
         api = complete_url("/files/download", base_url=base_url)
@@ -12914,6 +12976,13 @@ class P115Client(P115OpenClient):
             request_kwargs["data"] = payload
         else:
             request_kwargs["params"] = payload
+        def parse(_, content: bytes, /) -> dict:
+            json = json_maybe_decrypt_loads(content)
+            if data := json.get("data"):
+                for info in data:
+                    info["file_name"] = unescape_115_charref(info["file_name"])
+            return json
+        request_kwargs.setdefault("parse", parse)
         return self.request(url=api, method=method, async_=async_, **request_kwargs)
 
     @overload
@@ -13036,6 +13105,7 @@ class P115Client(P115OpenClient):
                 - 1: 使用自定义排序（不使用记忆排序） 
                 - 2: 自定义排序（非目录置顶）
 
+            - fc: int = <default>
             - fc_mix: 0 | 1 = <default> 💡 是否目录和文件混合，如果为 0 则目录在前（目录置顶）
             - fields: str = <default> 💡 筛选字段（⚠️ 不建议使用），多个用逗号 "," 隔开，如果存在字段无效，则文件列表为空（但有计数 "count"、"file_count" 和 "folder_count"）
             - hidden: 0 | 1 = <default>
@@ -13064,6 +13134,7 @@ class P115Client(P115OpenClient):
             - show_dir: 0 | 1 = 1 💡 是否显示目录，好像也可以写成 showdir
             - snap: 0 | 1 = <default>
             - source: str = <default>
+            - strict_cid: 0 | 1 = <default>
             - sys_dir: int | str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
             - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
@@ -14115,6 +14186,13 @@ class P115Client(P115OpenClient):
         if not isinstance(payload, dict):
             payload = {"p_id": payload}
         payload = {"limit": 1150, "offset": 0, "p_id": 0, "user_id": self.user_id, **payload}
+        def parse(_, content: bytes, /) -> dict:
+            json = json_maybe_decrypt_loads(content)
+            if data := json.get("path"):
+                for info in data:
+                    info["name"] = unescape_115_charref(info["name"])
+            return json
+        request_kwargs.setdefault("parse", parse)
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
@@ -14167,6 +14245,13 @@ class P115Client(P115OpenClient):
         if not isinstance(payload, dict):
             payload = {"p_id": payload}
         payload = {"aid": 1, "limit": 1150, "offset": 0, "p_id": 0, "user_id": self.user_id, **payload}
+        def parse(_, content: bytes, /) -> dict:
+            json = json_maybe_decrypt_loads(content)
+            if data := json.get("path"):
+                for info in data:
+                    info["name"] = unescape_115_charref(info["name"])
+            return json
+        request_kwargs.setdefault("parse", parse)
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
@@ -14219,6 +14304,13 @@ class P115Client(P115OpenClient):
         if not isinstance(payload, dict):
             payload = {"cid": payload}
         payload = {"aid": 1, "limit": 1150, "offset": 0, "cid": 0, "user_id": self.user_id, **payload}
+        def parse(_, content: bytes, /) -> dict:
+            json = json_maybe_decrypt_loads(content)
+            if data := json.get("file"):
+                for info in data.values():
+                    info["file_name"] = unescape_115_charref(info["file_name"])
+            return json
+        request_kwargs.setdefault("parse", parse)
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
@@ -18878,7 +18970,7 @@ class P115Client(P115OpenClient):
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> dict | Coroutine[Any, Any, dict]:
-        """修改听单
+        """修改（增/删/改）听单
 
         POST https://webapi.115.com/files/music_topic
 
@@ -18923,7 +19015,7 @@ class P115Client(P115OpenClient):
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> dict | Coroutine[Any, Any, dict]:
-        """修改听单
+        """修改（增/删/改）听单
 
         POST https://webapi.115.com/files/audio_topic
 
@@ -20023,6 +20115,7 @@ class P115Client(P115OpenClient):
             - location: str = <default>
             - lte_day: str 💡 搜索结果匹配的结束时间；格式：YYYY-MM-DD
             - natsort: 0 | 1 = <default> 💡 是否执行自然排序(natural sorting)
+            - nf: 0 | 1 = <default>
             - o: str = <default> 💡 用某字段排序
 
                 - "file_name": 文件名
@@ -20038,6 +20131,7 @@ class P115Client(P115OpenClient):
             - search_value: str = "." 💡 搜索文本，可以是 sha1
             - source: str = <default> 💡 来源
             - star: 0 | 1 = <default> 💡 是否打星标
+            - stdir: 0 | 1 = <default>
             - suffix: str = <default> 💡 文件后缀（扩展名），优先级高于 ``type``
             - type: int = <default>   💡 文件类型
 
@@ -31689,7 +31783,7 @@ class P115Client(P115OpenClient):
         :param file: 待上传的文件
         :param pid: 上传文件到此目录的 id 或 pickcode，或者指定的 target（格式为 ``f"U_{aid}_{pid}"`` 或 ``f"S_{share_id}_{pid}"``）
         :param share_id: 共享 id
-        :param filename: 文件名，如果为空，则会自动确定
+        :param filename: 文件名，如果为空，则会自动确定，可以是任何字符串，包括 /<>"
         :param dirname: 保存目录，是在 ``pid`` 对应目录下的相对路径，默认为 ``pid`` 所对应目录本身
         :param async_: 是否异步
         :param request_kwargs: 其余请求参数
@@ -31793,7 +31887,7 @@ class P115Client(P115OpenClient):
         :param file: 待上传的文件
         :param pid: 上传文件到此目录的 id 或 pickcode，或者指定的 target（格式为 ``f"U_{aid}_{pid}"`` 或 ``f"S_{share_id}_{pid}"``）
         :param share_id: 共享 id
-        :param filename: 文件名，如果为空，则会自动确定
+        :param filename: 文件名，如果为空，则会自动确定，可以是任何字符串，包括 /<>"
         :param dirname: 保存目录，是在 ``pid`` 对应目录下的相对路径，默认为 ``pid`` 所对应目录本身
         :param async_: 是否异步
         :param request_kwargs: 其余请求参数
@@ -31934,7 +32028,7 @@ class P115Client(P115OpenClient):
         :param file: 待上传的文件
         :param pid: 上传文件到此目录的 id 或 pickcode，或者指定的 target（格式为 ``f"U_{aid}_{pid}"`` 或 ``f"S_{share_id}_{pid}"``）
         :param share_id: 共享 id
-        :param filename: 文件名，如果为空，则会自动确定
+        :param filename: 文件名，如果为空，则会自动确定，可以是任何字符串，包括 /<>"
         :param dirname: 保存目录，是在 ``pid`` 对应目录下的相对路径，默认为 ``pid`` 所对应目录本身
         :param async_: 是否异步
         :param request_kwargs: 其余请求参数
@@ -32074,7 +32168,7 @@ class P115Client(P115OpenClient):
 
         :param pid: 上传文件到此目录的 id 或 pickcode，或者指定的 target（格式为 f"U_{aid}_{pid}" 或 f"S_{share_id}_{pid}"，但这里的 ``aid`` 无论如何取值，都视为 1）
         :param share_id: 共享 id
-        :param filename: 文件名，如果为空，则会自动确定
+        :param filename: 文件名，如果为空，则会自动确定，可以是任何字符串，包括 /<>"
         :param filesha1: 文件的 sha1，如果为空，则会自动确定
         :param filesize: 文件大小，如果为 -1，则会自动确定
         :param dirname: 保存目录，是在 ``pid`` 对应目录下的相对路径，默认为 ``pid`` 所对应目录本身
@@ -34207,10 +34301,11 @@ class P115Client(P115OpenClient):
                 return P115URL(
                     resp.get("file_url", ""), 
                     id=int(resp["file_id"]), 
-                    pickcode=pickcode, 
+                    pickcode=resp["pickcode"], 
                     name=resp["file_name"], 
+                    sha1=resp["sha1"], 
                     size=int(resp["file_size"]), 
-                    is_dir=not resp["state"], 
+                    is_dir=not resp["sha1"], 
                     headers=resp["headers"], 
                 )
             else:

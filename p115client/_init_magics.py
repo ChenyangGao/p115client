@@ -228,6 +228,8 @@ def listdir(client: P115Client, argv: str | list[str]):
     parser = ArgumentParser(prog="罗列目录，获取名字")
     parser.add_argument("value", nargs="?", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
     parser.add_argument("-s", "--share-code", help="分享码、分享口令或者分享链接")
+    parser.add_argument("-o", "--offset", default=0, type=int, help="开始索引")
+    parser.add_argument("-l", "--limit", default=0, type=int, help="获取数据条数")
     parser.add_argument("-r", "--refresh", action="store_true", help="是否刷新")
     parser.add_argument("-f", "--full-path", action="store_true", help="显示完整路径")
     parser.add_argument("-fi", "--show-full-info", action="store_true", help="输出完整信息字典")
@@ -240,6 +242,8 @@ def listdir(client: P115Client, argv: str | list[str]):
     except SystemExit:
         return
 
+    offset = args.offset
+    limit = args.limit
     if share_code := args.share_code:
         payload = share_extract_payload(share_code)
         share_code_value = payload["share_code"]
@@ -258,14 +262,14 @@ def listdir(client: P115Client, argv: str | list[str]):
         ls = client.fs.readdir(id, refresh=args.refresh)
     length = len(str(len(ls)))
     if args.show_full_info:
-        for i, a in enumerate(ls, 1):
+        for i, a in enumerate(ls[offset:offset+limit if limit > 0 else None], 1):
             if show_number:
                 print(f"[\x1b[1m{str(i).rjust(length)}\x1b[0m]", json_dumps(a), flush=True)
             else:
                 print(json_dumps(a), flush=True)
     else:
         getval = itemgetter(("name", "path")[args.full_path])
-        for i, a in enumerate(ls, 1):
+        for i, a in enumerate(ls[offset:offset+limit if limit > 0 else None], 1):
             name = getval(a)
             if show_number:
                 print(f"[\x1b[1m{str(i).rjust(length)}\x1b[0m]", a["id"], _colored_name(name, a["is_dir"]), flush=True)
@@ -458,7 +462,7 @@ def url(client: P115Client, argv: str | list[str]):
     parser = ArgumentParser(prog="批量获取下载链接")
     parser.add_argument("values", metavar="value", nargs="*", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
     parser.add_argument("-s", "--share-code", help="分享码、分享口令或者分享链接")
-    parser.add_argument("-u", "--user-agent", default="", help="请求头中的 User-Agent")
+    parser.add_argument("-u", "--user-agent", default="", help='请求头中的 "user-agent"，默认值是 ""')
     parser.add_argument("-a", "--app", default="", help="使用指定 app（设备）的接口")
     parser.add_argument("-n", "--show-number", action="store_true", help="显示编号")
 
@@ -480,17 +484,14 @@ def url(client: P115Client, argv: str | list[str]):
         if not value:
             continue
         with suppress(P115OSError):
-            url0 = get_url(
+            url = str(get_url(
                 client, 
                 value, 
                 share_code=share_code, 
                 user_agent=user_agent, 
+                ensure_without_cookie_header=True, 
                 app=app, 
-            )
-            if share_code:
-                url = str(url0)
-            else:
-                url = f"{url0}#headers={json_dumps(url0["headers"])}"
+            ))
             if show_number:
                 url = f"[\x1b[1m{str(i).rjust(length)}\x1b[0m] {url}"
             print(url, flush=True)
@@ -574,7 +575,7 @@ def pic_url(client: P115Client, argv: str | list[str]):
 def m3u8(client: P115Client, argv: str | list[str]):
     parser = ArgumentParser(prog="批量获取 M3U8 链接")
     parser.add_argument("values", metavar="value", nargs="*", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
-    parser.add_argument("-u", "--user-agent", default="", help="请求头中的 User-Agent")
+    parser.add_argument("-u", "--user-agent", default="", help='请求头中的 "user-agent"，默认值是 ""')
     parser.add_argument("-a", "--app", default="android", help="使用指定 app（设备）的接口")
     parser.add_argument("-n", "--show-number", action="store_true", help="显示编号")
 
@@ -637,7 +638,7 @@ def music(client: P115Client, argv: str | list[str]):
 def video(client: P115Client, argv: str | list[str]):
     parser = ArgumentParser(prog="批量获取音乐播放链接")
     parser.add_argument("values", metavar="value", nargs="*", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
-    parser.add_argument("-u", "--user-agent", default="", help="请求头中的 User-Agent")
+    parser.add_argument("-u", "--user-agent", default="", help='请求头中的 "user-agent"，默认值是 ""')
     parser.add_argument("-a", "--app", default="android", help="使用指定 app（设备）的接口")
     parser.add_argument("-n", "--show-number", action="store_true", help="显示编号")
 
@@ -658,8 +659,7 @@ def video(client: P115Client, argv: str | list[str]):
         if not value:
             continue
         with suppress(P115OSError):
-            url0 = get_url(client, value, is_video=True, user_agent=user_agent, app=app)
-            url = f"{url0}#headers={json_dumps(url0["headers"])}"
+            url = str(get_url(client, value, is_video=True, user_agent=user_agent, app=app))
             if show_number:
                 url = f"[\x1b[1m{str(i).rjust(length)}\x1b[0m] {url}"
             print(url, flush=True)
@@ -1045,6 +1045,81 @@ def listdevice(client: P115Client, argv: str | list[str]):
         console.print(table)
 
 
+def _get_video_url(client: P115Client, value: None | int | str, share_code: str = ""):
+    if value is None:
+        value = next(filter_pos_int(clipboard_get().split()), "")
+    if share_code:
+        id = share_get_id(client, share_code, value=value)
+    else:
+        id = get_id(client, value=value)
+    if not id:
+        return
+    with suppress(P115OSError):
+        if share_code:
+            return get_url(client, id, share_code=share_code)
+        else:
+            res_to_url = get_m3u8_urls(client, id)
+            if res_to_url:
+                return res_to_url[max(res_to_url)]
+    return ""
+
+def _get_music_url(client: P115Client, value: None | int | str, share_code: str = ""):
+    if value is None:
+        value = next(filter_pos_int(clipboard_get().split()), "")
+    if share_code:
+        id = share_get_id(client, share_code, value=value)
+    else:
+        id = get_id(client, value=value)
+    if not id:
+        return
+    with suppress(P115OSError):
+        if share_code:
+            return get_url(client, id, share_code=share_code)
+        else:
+            return client.download_url_music(id)
+    return ""
+
+def _get_media_url(client: P115Client, value: None | int | str, share_code: str = ""):
+    if value is None:
+        value = next(filter_pos_int(clipboard_get().split()), "")
+    if share_code:
+        id = share_get_id(client, share_code, value=value)
+    else:
+        id = get_id(client, value=value)
+    if not id:
+        return
+    with suppress(P115OSError):
+        if share_code:
+            url = get_url(client, id, share_code=share_code)
+            name = url["name"].lower()
+            if name.endswith(ACTUAL_TYPE_TO_SUFFIXES[3]):
+                mimetype = "audio/mp3"
+            elif name.endswith(ACTUAL_TYPE_TO_SUFFIXES[4]):
+                mimetype = "video/mp4"
+            else:
+                from mimetypes import guess_type
+                mimetype = guess_type(name)[0] or "application/octet-stream"
+            return mimetype, url
+        else:
+            is_music = is_video = False
+            if isinstance(value, str):
+                name = value.lower()
+                is_music = name.endswith(ACTUAL_TYPE_TO_SUFFIXES[3])
+                is_video = name.endswith(ACTUAL_TYPE_TO_SUFFIXES[4])
+            if not (is_music or is_video):
+                attr = get_attr(client, id, skim=True)
+                if not attr["is_dir"]:
+                    name = attr["name"].lower()
+                    is_music = name.endswith(ACTUAL_TYPE_TO_SUFFIXES[3])
+                    is_video = name.endswith(ACTUAL_TYPE_TO_SUFFIXES[4])
+            if is_music:
+                return "audio/mp3", client.download_url_music(id)
+            elif is_video:
+                res_to_url = get_m3u8_urls(client, id)
+                if res_to_url:
+                    return "video/mp4", res_to_url[max(res_to_url)]
+    return "", ""
+
 if "TERMUX_VERSION" in environ:
     def play_video(client: P115Client, argv: str | list[str]):
         parser = ArgumentParser(prog="播放 m3u8，唤起应用时视为 mp4 文件")
@@ -1058,23 +1133,8 @@ if "TERMUX_VERSION" in environ:
         except SystemExit:
             return
 
-        if (value := args.value) is None:
-            value = next(filter_pos_int(clipboard_get().split()), "")
-        if share_code := args.share_code:
-            id = share_get_id(client, share_code, value=value)
-        else:
-            id = get_id(client, value=value)
-        if not id:
-            return
-        if share_code:
-            url: str = get_url(client, id, share_code=share_code)
-        else:
-            resp = client.fs_video_app(id)
-            if resp["state"] and (ls := resp["data"]["video_url"]):
-                url = ls[0]["url"]
-            else:
-                return
-        check_call(["xdg-open", url, "--content-type", "video/mp4"])
+        if url := _get_video_url(client, args.value, args.share_code):
+            check_call(["xdg-open", url, "--content-type", "video/mp4"])
 
     def play_music(client: P115Client, argv: str | list[str]):
         parser = ArgumentParser(prog="播放音乐，唤起应用时视为 mp3 文件")
@@ -1088,19 +1148,8 @@ if "TERMUX_VERSION" in environ:
         except SystemExit:
             return
 
-        if (value := args.value) is None:
-            value = next(filter_pos_int(clipboard_get().split()), "")
-        if share_code := args.share_code:
-            id = share_get_id(client, share_code, value=value)
-        else:
-            id = get_id(client, value=value)
-        if not id:
-            return
-        if share_code:
-            url: str = get_url(client, id, share_code=share_code)
-        else:
-            url = client.download_url_music(id)
-        check_call(["xdg-open", url, "--content-type", "audio/mp3"])
+        if url := _get_music_url(client, args.value, args.share_code):
+            check_call(["xdg-open", url, "--content-type", "audio/mp3"])
 
     def play(client: P115Client, argv: str | list[str]):
         parser = ArgumentParser(prog="播放多媒体，目前支持视频或音频")
@@ -1114,50 +1163,9 @@ if "TERMUX_VERSION" in environ:
         except SystemExit:
             return
 
-        if (value := args.value) is None:
-            value = next(filter_pos_int(clipboard_get().split()), "")
-        if share_code := args.share_code:
-            id = share_get_id(client, share_code, value=value)
-        else:
-            id = get_id(client, value=value)
-        if not id:
-            return
-
-        if share_code:
-            url: str = get_url(client, id, share_code=share_code)
-            name = url["name"].lower() # type: ignore
-            if name.endswith(ACTUAL_TYPE_TO_SUFFIXES[3]):
-                mimetype = "audio/mp3"
-            elif name.endswith(ACTUAL_TYPE_TO_SUFFIXES[4]):
-                mimetype = "video/mp4"
-            else:
-                return
-        else:
-            is_music = is_video = False
-            if isinstance(value, str):
-                value = value.lower()
-                is_music = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[3])
-                is_video = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[4])
-            if not (is_music or is_video):
-                attr = get_attr(client, id, skim=True)
-                if attr["is_dir"]:
-                    return
-                value = attr["name"].lower()
-                is_music = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[3])
-                is_video = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[4])
-            if is_music:
-                mimetype = "audio/mp3"
-                url = client.download_url_music(id)
-            elif is_video:
-                mimetype = "video/mp4"
-                resp = client.fs_video_app(id)
-                if resp["state"] and (ls := resp["data"]["video_url"]):
-                    url = ls[0]["url"]
-                else:
-                    return
-            else:
-                return
-        check_call(["xdg-open", url, "--content-type", mimetype])
+        mimetype, url = _get_media_url(client, args.value, args.share_code)
+        if url:
+            check_call(["xdg-open", url, "--content-type", mimetype])
 
     __all__.extend(("play_video", "play_music", "play"))
 elif system() == "Darwin":
@@ -1180,8 +1188,8 @@ elif system() == "Darwin":
     def play_video(client: P115Client, argv: str | list[str]):
         parser = ArgumentParser(prog="播放 m3u8，唤起应用时视为 mp4 文件")
         parser.add_argument("value", nargs="?", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
-        parser.add_argument("-a", "--app", help="指定打开的应用，默认自动确定，保底是 'QuickTime Player'（可简写成 quicktime）")
         parser.add_argument("-s", "--share-code", help="分享码、分享口令或者分享链接")
+        parser.add_argument("-a", "--app", help="指定打开的应用，默认自动确定，保底是 'QuickTime Player'（可简写成 quicktime）")
 
         if isinstance(argv, str):
             argv = shlex_split(argv)
@@ -1190,39 +1198,24 @@ elif system() == "Darwin":
         except SystemExit:
             return
 
-        if (value := args.value) is None:
-            value = next(filter_pos_int(clipboard_get().split()), "")
-        if share_code := args.share_code:
-            id = share_get_id(client, share_code, value=value)
-        else:
-            id = get_id(client, value=value)
-        if not id:
-            return
-        if share_code:
-            url: str = get_url(client, id, share_code=share_code)
-        else:
-            resp = client.fs_video_app(id)
-            if resp["state"] and (ls := resp["data"]["video_url"]):
-                url = ls[0]["url"]
+        if url := _get_video_url(client, args.value, args.share_code):
+            cmd_argv = ["open", "--url", url]
+            if app := args.app or get_default_app(".mp4"):
+                if app.lower() == "quicktime":
+                    app = "QuickTime Player"
+                cmd_argv.extend(["-a", app])
+            elif buddle_id := get_buddle_id("vlc", "iina", "mpv"):
+                cmd_argv.extend(["-b", buddle_id])
             else:
-                return
-        cmd_argv = ["open", "--url", url]
-        if app := args.app or get_default_app(".mp4"):
-            if app.lower() == "quicktime":
-                app = "QuickTime Player"
-            cmd_argv.extend(["-a", app])
-        elif buddle_id := get_buddle_id("vlc", "iina", "mpv"):
-            cmd_argv.extend(["-b", buddle_id])
-        else:
-            # 或者 cmd_argv.extend(["-b", "com.apple.QuickTimePlayerX"])
-            cmd_argv.extend(["-a", "QuickTime Player"])
-        check_call(cmd_argv)
+                # 或者 cmd_argv.extend(["-b", "com.apple.QuickTimePlayerX"])
+                cmd_argv.extend(["-a", "QuickTime Player"])
+            check_call(cmd_argv)
 
     def play_music(client: P115Client, argv: str | list[str]):
         parser = ArgumentParser(prog="播放音频，唤起应用时视为 mp3 文件")
         parser.add_argument("value", nargs="?", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
-        parser.add_argument("-a", "--app", help="指定打开的应用，默认自动确定，保底是 'QuickTime Player'（可简写成 quicktime）")
         parser.add_argument("-s", "--share-code", help="分享码、分享口令或者分享链接")
+        parser.add_argument("-a", "--app", help="指定打开的应用，默认自动确定，保底是 'QuickTime Player'（可简写成 quicktime）")
 
         if isinstance(argv, str):
             argv = shlex_split(argv)
@@ -1231,35 +1224,24 @@ elif system() == "Darwin":
         except SystemExit:
             return
 
-        if (value := args.value) is None:
-            value = next(filter_pos_int(clipboard_get().split()), "")
-        if share_code := args.share_code:
-            id = share_get_id(client, share_code, value=value)
-        else:
-            id = get_id(client, value=value)
-        if not id:
-            return
-        if share_code:
-            url: str = get_url(client, id, share_code=share_code)
-        else:
-            url = client.download_url_music(id)
-        cmd_argv = ["open", "--url", url]
-        if app := args.app or get_default_app(".mp3"):
-            if app.lower() == "quicktime":
-                app = "QuickTime Player"
-            cmd_argv.extend(["-a", app])
-        elif buddle_id := get_buddle_id("vlc", "iina", "mpv"):
-            cmd_argv.extend(["-b", buddle_id])
-        else:
-            # 或者 cmd_argv.extend(["-b", "com.apple.QuickTimePlayerX"])
-            cmd_argv.extend(["-a", "QuickTime Player"])
-        check_call(cmd_argv)
+        if url := _get_music_url(client, args.value, args.share_code):
+            cmd_argv = ["open", "--url", url]
+            if app := args.app or get_default_app(".mp3"):
+                if app.lower() == "quicktime":
+                    app = "QuickTime Player"
+                cmd_argv.extend(["-a", app])
+            elif buddle_id := get_buddle_id("vlc", "iina", "mpv"):
+                cmd_argv.extend(["-b", buddle_id])
+            else:
+                # 或者 cmd_argv.extend(["-b", "com.apple.QuickTimePlayerX"])
+                cmd_argv.extend(["-a", "QuickTime Player"])
+            check_call(cmd_argv)
 
     def play(client: P115Client, argv: str | list[str]):
         parser = ArgumentParser(prog="播放多媒体，目前支持视频或音频")
         parser.add_argument("value", nargs="?", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
-        parser.add_argument("-a", "--app", help="指定打开的应用，默认自动确定，保底是 'QuickTime Player'（可简写成 quicktime）")
         parser.add_argument("-s", "--share-code", help="分享码、分享口令或者分享链接")
+        parser.add_argument("-a", "--app", help="指定打开的应用，默认自动确定，保底是 'QuickTime Player'（可简写成 quicktime）")
 
         if isinstance(argv, str):
             argv = shlex_split(argv)
@@ -1268,68 +1250,33 @@ elif system() == "Darwin":
         except SystemExit:
             return
 
-        if (value := args.value) is None:
-            value = next(filter_pos_int(clipboard_get().split()), "")
-        if share_code := args.share_code:
-            id = share_get_id(client, share_code, value=value)
-        else:
-            id = get_id(client, value=value)
-        if not id:
-            return
-
-        if share_code:
-            url: str = get_url(client, id, share_code=share_code)
-            name = url["name"].lower() # type: ignore
-            if name.endswith(ACTUAL_TYPE_TO_SUFFIXES[3]):
+        mimetype, url = _get_media_url(client, args.value, args.share_code)
+        if mimetype and url:
+            if mimetype.startswith("audio/"):
                 suffix = ".mp3"
-            elif name.endswith(ACTUAL_TYPE_TO_SUFFIXES[4]):
+            elif mimetype.startswith("video/"):
                 suffix = ".mp4"
             else:
                 return
-        else:
-            is_music = is_video = False
-            if isinstance(value, str):
-                value = value.lower()
-                is_music = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[3])
-                is_video = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[4])
-            if not (is_music or is_video):
-                attr = get_attr(client, id, skim=True)
-                if attr["is_dir"]:
-                    return
-                value = attr["name"].lower()
-                is_music = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[3])
-                is_video = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[4])
-            if is_music:
-                suffix = ".mp3"
-                url = client.download_url_music(id)
-            elif is_video:
-                suffix = ".mp4"
-                resp = client.fs_video_app(id)
-                if resp["state"] and (ls := resp["data"]["video_url"]):
-                    url = ls[0]["url"]
-                else:
-                    return
+            cmd_argv = ["open", "--url", url]
+            if app := args.app or get_default_app(suffix):
+                if app.lower() == "quicktime":
+                    app = "QuickTime Player"
+                cmd_argv.extend(["-a", app])
+            elif buddle_id := get_buddle_id("vlc", "iina", "mpv"):
+                cmd_argv.extend(["-b", buddle_id])
             else:
-                return
-        cmd_argv = ["open", "--url", url]
-        if app := args.app or get_default_app(suffix):
-            if app.lower() == "quicktime":
-                app = "QuickTime Player"
-            cmd_argv.extend(["-a", app])
-        elif buddle_id := get_buddle_id("vlc", "iina", "mpv"):
-            cmd_argv.extend(["-b", buddle_id])
-        else:
-            # 或者 cmd_argv.extend(["-b", "com.apple.QuickTimePlayerX"])
-            cmd_argv.extend(["-a", "QuickTime Player"])
-        check_call(cmd_argv)
+                # 或者 cmd_argv.extend(["-b", "com.apple.QuickTimePlayerX"])
+                cmd_argv.extend(["-a", "QuickTime Player"])
+            check_call(cmd_argv)
 
     __all__.extend(("play_video", "play_music", "play"))
 elif system() == "Windows":
     def play_video(client: P115Client, argv: str | list[str]):
         parser = ArgumentParser(prog="播放 m3u8")
         parser.add_argument("value", nargs="?", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
-        parser.add_argument("-a", "--app", default="wmplayer.exe", help="指定打开的应用，默认使用 wmplayer.exe")
         parser.add_argument("-s", "--share-code", help="分享码、分享口令或者分享链接")
+        parser.add_argument("-a", "--app", default="wmplayer.exe", help="指定打开的应用，默认使用 wmplayer.exe")
 
         if isinstance(argv, str):
             argv = shlex_split(argv)
@@ -1338,29 +1285,14 @@ elif system() == "Windows":
         except SystemExit:
             return
 
-        if (value := args.value) is None:
-            value = next(filter_pos_int(clipboard_get().split()), "")
-        if share_code := args.share_code:
-            id = share_get_id(client, share_code, value=value)
-        else:
-            id = get_id(client, value=value)
-        if not id:
-            return
-        if share_code:
-            url: str = get_url(client, id, share_code=share_code)
-        else:
-            resp = client.fs_video_app(id)
-            if resp["state"] and (ls := resp["data"]["video_url"]):
-                url = ls[0]["url"]
-            else:
-                return
-        check_call(f'start "" "{args.app}" "{url}"', shell=True)
+        if url := _get_video_url(client, args.value, args.share_code):
+            check_call(f'start "" "{args.app}" "{url}"', shell=True)
 
     def play_music(client: P115Client, argv: str | list[str]):
         parser = ArgumentParser(prog="播放音频")
         parser.add_argument("value", nargs="?", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
-        parser.add_argument("-a", "--app", default="wmplayer.exe", help="指定打开的应用，默认使用 wmplayer.exe")
         parser.add_argument("-s", "--share-code", help="分享码、分享口令或者分享链接")
+        parser.add_argument("-a", "--app", default="wmplayer.exe", help="指定打开的应用，默认使用 wmplayer.exe")
 
         if isinstance(argv, str):
             argv = shlex_split(argv)
@@ -1369,25 +1301,14 @@ elif system() == "Windows":
         except SystemExit:
             return
 
-        if (value := args.value) is None:
-            value = next(filter_pos_int(clipboard_get().split()), "")
-        if share_code := args.share_code:
-            id = share_get_id(client, share_code, value=value)
-        else:
-            id = get_id(client, value=value)
-        if not id:
-            return
-        if share_code:
-            url: str = get_url(client, id, share_code=share_code)
-        else:
-            url = client.download_url_music(id)
-        check_call(f'start "" "{args.app}" "{url}"', shell=True)
+        if url := _get_music_url(client, args.value, args.share_code):
+            check_call(f'start "" "{args.app}" "{url}"', shell=True)
 
     def play(client: P115Client, argv: str | list[str]):
         parser = ArgumentParser(prog="播放多媒体，目前支持视频或音频")
         parser.add_argument("value", nargs="?", help="取值，id、pickcode 或 path，如果不提供则从剪贴板获取（如果取得到的话，此时必须全是 id）")
-        parser.add_argument("-a", "--app", default="wmplayer.exe", help="指定打开的应用，默认使用 wmplayer.exe")
         parser.add_argument("-s", "--share-code", help="分享码、分享口令或者分享链接")
+        parser.add_argument("-a", "--app", default="wmplayer.exe", help="指定打开的应用，默认使用 wmplayer.exe")
 
         if isinstance(argv, str):
             argv = shlex_split(argv)
@@ -1396,41 +1317,12 @@ elif system() == "Windows":
         except SystemExit:
             return
 
-        if (value := args.value) is None:
-            value = next(filter_pos_int(clipboard_get().split()), "")
-        if share_code := args.share_code:
-            id = share_get_id(client, share_code, value=value)
-        else:
-            id = get_id(client, value=value)
-        if not id:
-            return
-        if share_code:
-            url: str = get_url(client, id, share_code=share_code)
-        else:
-            is_music = is_video = False
-            if isinstance(value, str):
-                value = value.lower()
-                is_music = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[3])
-                is_video = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[4])
-            if not (is_music or is_video):
-                attr = get_attr(client, id, skim=True)
-                if attr["is_dir"]:
-                    return
-                value = attr["name"].lower()
-                is_music = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[3])
-                is_video = value.endswith(ACTUAL_TYPE_TO_SUFFIXES[4])
-            if is_music:
-                url = client.download_url_music(id)
-            elif is_video:
-                resp = client.fs_video_app(id)
-                if resp["state"] and (ls := resp["data"]["video_url"]):
-                    url = ls[0]["url"]
-                else:
-                    return
-            else:
-                return
-        check_call(f'start "" "{args.app}" "{url}"', shell=True)
+        _, url = _get_media_url(client, args.value, args.share_code)
+        if url:
+            check_call(f'start "" "{args.app}" "{url}"', shell=True)
 
     __all__.extend(("play_video", "play_music", "play"))
 
+
 # TODO: 再增加一个命令，可以在命令行罗列文件系统，并且可以打开文件，用 textual 实现
+# TODO: 不要使用 fs 的方法，全部用 tool 里面的

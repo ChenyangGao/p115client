@@ -297,9 +297,8 @@ ACTUAL_TYPE_TO_SUFFIXES = {
     16: (".ass", ".srt", ".ssa"), 
 }
 
-#: 用于缓存每个用户或者分享，的每个目录 id 到所对应的 (name, parent_id) 的元组的字典的字典
-from .type import DirNode
-ID_TO_DIRNODE_CACHE: Final[dict[int | str, MutableMapping[int, tuple[str, int] | DirNode]]] = defaultdict(dict)
+#: 用于缓存 用户网盘 或 分享，的每个目录 id 到所对应的 (name, parent_id) 的元组，以及反向操作
+ID_TO_DIRNODE_CACHE: Final[dict[int | str, MutableMapping[int | tuple[str, int], tuple[str, int] | int]]] = defaultdict(dict)
 
 #: 一些 webapi.115.com 的接口允许的前缀（而 proapi.115.com 却可以是任何前缀）
 WEPAPI_PREFIXES: Final = (

@@ -29,6 +29,7 @@ from uuid import uuid4
 
 from argtools import argcount
 from concurrenttools import conmap
+from dicttools import get_first
 from errno2 import errno
 from filewrap import (
     bio_chunk_iter, bio_chunk_async_iter, 
@@ -39,11 +40,12 @@ from iterutils import (
     run_gen_step_iter, wrap_iter, wrap_aiter, with_iter_next, 
     YieldFrom, 
 )
+from p115pickcode import is_valid_pickcode
 
 from ..client import check_response, P115Client, P115OpenClient
 from ..const import RESOLUTION_MAP
 from ..exception import throw, P115AccessError
-from ..type import P115URL, TaskResultTuple
+from ..type import P115ID, P115URL, TaskResultTuple
 from ..util import share_extract_payload, is_valid_sha1
 from .attr import (
     normalize_attr_simple, get_attr, get_info, get_id, share_get_id, _get_id, _get_pickcode, 
@@ -65,10 +67,10 @@ def get_url(
     receive_code: str = "", 
     cid: int = 0, 
     user_agent: str = "", 
+    ensure_without_cookie_header: bool = False, 
     is_video: bool = False, 
-    is_posixpath: bool = False, 
     refresh: bool = False, 
-    id_to_dirnode: EllipsisType | MutableMapping[int, tuple[str, int]] | None = None, 
+    id_to_dirnode: EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] | None = None, 
     app: str = "", 
     *, 
     async_: Literal[False] = False, 
@@ -85,10 +87,10 @@ def get_url(
     receive_code: str = "", 
     cid: int = 0, 
     user_agent: str = "", 
+    ensure_without_cookie_header: bool = False, 
     is_video: bool = False, 
-    is_posixpath: bool = False, 
     refresh: bool = False, 
-    id_to_dirnode: EllipsisType | MutableMapping[int, tuple[str, int]] | None = None, 
+    id_to_dirnode: EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] | None = None, 
     app: str = "", 
     *, 
     async_: Literal[True], 
@@ -104,10 +106,10 @@ def get_url(
     receive_code: str = "", 
     cid: int = 0, 
     user_agent: str = "", 
+    ensure_without_cookie_header: bool = False, 
     is_video: bool = False, 
-    is_posixpath: bool = False, 
     refresh: bool = False, 
-    id_to_dirnode: EllipsisType | MutableMapping[int, tuple[str, int]] | None = None, 
+    id_to_dirnode: EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] | None = None, 
     app: str = "", 
     *, 
     async_: Literal[False, True] = False, 
@@ -127,8 +129,8 @@ def get_url(
     :param receive_code: 接收码
     :param cid: 文件所在目录，用于辅助判断
     :param user_agent: 下载链接的请求头中的 User-Agent
+    :param ensure_without_cookie_header: 是否确保链接不需要 cookie 请求头
     :param is_video: 是否视为视频，若是会调用专门接口
-    :param is_posixpath: 使用 posixpath，会把 "/" 转换为 "|"，因此解析的时候，会对 "|" 进行特别处理
     :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 `id_to_dirnode` 中获取
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典    
     :param app: 使用指定 app（设备）的接口，若为 ""，则会自动确定
@@ -139,7 +141,10 @@ def get_url(
     """
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
+    is_open = app == "open" or not isinstance(client, P115Client)
     if share_code:
+        if is_open:
+            raise TypeError("open APIs can't get download link for share")
         def gen_step():
             assert isinstance(client, P115Client)
             if (0 <= size <= 1024 * 1024 * 50 
@@ -162,7 +167,6 @@ def get_url(
                 size=size, 
                 cid=cid, 
                 ensure_file=True, 
-                is_posixpath=is_posixpath, 
                 id_to_dirnode=id_to_dirnode, 
                 refresh=refresh, 
                 async_=async_, # type: ignore
@@ -193,7 +197,8 @@ def get_url(
                     )
     else:
         def gen_step():
-            if (isinstance(client, P115Client) 
+            nonlocal app
+            if (not is_open
                 and 0 <= size <= 1024 * 1024 * 50 
                 and isinstance(value, str)
                 and is_valid_sha1(value)
@@ -204,19 +209,39 @@ def get_url(
                     async_=async_, # type: ignore
                     **request_kwargs, 
                 )
-            pickcode = client.to_pickcode((yield get_id(
-                client, 
-                value=value, 
-                size=size, 
-                cid=cid, 
-                ensure_file=True, 
-                is_posixpath=is_posixpath, 
-                id_to_dirnode=id_to_dirnode, 
-                refresh=refresh, 
-                app=app, 
-                async_=async_, 
-                **request_kwargs, 
-            )))
+            is_custom_pickcode = False
+            attr: Mapping = {}
+            if isinstance(value, Mapping):
+                attr = value
+                pickcode = get_first(attr, "pickcode", "pick_code", default="")
+                if not pickcode:
+                    is_custom_pickcode = True
+                    pickcode = _get_pickcode(client, attr)
+            elif isinstance(value, str) and is_valid_pickcode(value):
+                pickcode = value
+            else:
+                fid = yield get_id(
+                    client, 
+                    value=value, 
+                    size=size, 
+                    cid=cid, 
+                    ensure_file=True, 
+                    id_to_dirnode=id_to_dirnode, 
+                    refresh=refresh, 
+                    app=app, 
+                    async_=async_, 
+                    **request_kwargs, 
+                )
+                pickcode = ""
+                if isinstance(fid, P115ID):
+                    attr = fid.__dict__
+                    try:
+                        pickcode = attr["pickcode"]
+                    except KeyError:
+                        pass
+                if not pickcode:
+                    pickcode = client.to_pickcode(fid)
+                    is_custom_pickcode = True
             if is_video:
                 try:
                     return (yield client.download_url(
@@ -229,7 +254,22 @@ def get_url(
                     ))
                 except FileNotFoundError:
                     pass
-            if app:
+            if app or is_open:
+                if ensure_without_cookie_header and not is_open and app in ("", "web", "desktop", "aps", "web2", "video"):
+                    app = "web"
+                    if is_custom_pickcode:
+                        attr = yield get_attr(
+                            client, 
+                            pickcode, 
+                            skim=True, 
+                            async_=async_, # type: ignore
+                            **request_kwargs, 
+                        )
+                        pickcode = attr["pickcode"]
+                    if 0 <= attr.get("size", -1) <= 1024 * 1024 * 200:
+                        request_kwargs["method"] = "GET"
+                    else:
+                        pickcode += ",0"
                 return client.download_url(
                     pickcode, 
                     user_agent=user_agent, 
@@ -246,14 +286,16 @@ def get_url(
                         async_=async_, 
                         **request_kwargs, 
                     )
-                except P115AccessError:
-                    attr = yield get_attr(
-                        client, 
-                        pickcode, 
-                        skim=True, 
-                        async_=async_, # type: ignore
-                        **request_kwargs, 
-                    )
+                except P115AccessError as e:
+                    if is_custom_pickcode or "size" not in attr:
+                        attr = yield get_attr(
+                            client, 
+                            pickcode, 
+                            skim=True, 
+                            async_=async_, # type: ignore
+                            **request_kwargs, 
+                        )
+                        pickcode = attr["pickcode"]
                     if attr["size"] <= 1024 * 1024 * 200:
                         try:
                             url = yield client.download_url(
@@ -265,6 +307,8 @@ def get_url(
                                 **request_kwargs, 
                             )
                         except FileNotFoundError:
+                            if ensure_without_cookie_header:
+                                raise e from None
                             url = yield client.download_url(
                                 pickcode, 
                                 method="GET", 
@@ -273,6 +317,14 @@ def get_url(
                                 async_=async_, 
                                 **request_kwargs, 
                             )
+                    elif ensure_without_cookie_header:
+                        url = yield client.download_url(
+                            attr["pickcode"]+",0", 
+                            user_agent=user_agent, 
+                            app="web", 
+                            async_=async_, 
+                            **request_kwargs, 
+                        )
                     else:
                         url = yield client.download_url(
                             pickcode, 

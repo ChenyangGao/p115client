@@ -4,22 +4,23 @@
 from __future__ import annotations
 
 __all__ = [
-    "DirNode", "P115UID", "P115Cookies", "P115DictAttrLikeMixin", 
-    "P115DictAttrLike", "P115ID", "P115StrID", "P115URL", 
-    "TaskResultTuple", 
+    "AncestorDict", "IdToDirnodeProxy", "P115UID", "P115Cookies", "P115DictAttrLikeMixin", 
+    "P115DictAttrLike", "P115ID", "P115StrID", "P115URL", "TaskResultTuple", 
 ]
 __doc__ = "各种通用的类型"
 
-from collections.abc import Buffer, Iterable, Mapping
+from collections.abc import (
+    Buffer, Iterable, Iterator, Mapping, MutableMapping, Sequence, 
+)
 from http.cookiejar import CookieJar, Cookie
 from http.cookies import Morsel
-from typing import Any, NamedTuple, Self
+from typing import cast, Any, NamedTuple, Self, TypedDict
 
 from cookietools import cookies_to_dict
 from dicttools import iter_items
 from undefined import undefined
 
-from .const import SSOENT_TO_APP
+from .const import SSOENT_TO_APP, ID_TO_DIRNODE_CACHE
 from .exception import P115BadDownloadUrl
 
 
@@ -29,11 +30,98 @@ def match_115_domain(domain: None | str, /) -> bool:
     return domain == "115.com" or domain.endswith(".115.com")
 
 
-class DirNode(NamedTuple):
-    """用来保存某个 id 对应的 name 和 parent_id 的元组
-    """
-    name: str
+class AncestorDict(TypedDict):
+    id: int
     parent_id: int
+    name: str
+
+
+class IdToDirnodeProxy(MutableMapping[int | tuple[str, int], tuple[str, int] | int]):
+    __slots__ = "data",
+
+    def __init__(
+        self, 
+        data: int | str | MutableMapping[int | tuple[str, int], tuple[str, int] | int], 
+        /, 
+    ):
+        if not isinstance(data, MutableMapping):
+            data = ID_TO_DIRNODE_CACHE[data]
+        self.data = data
+
+    def __repr__(self, /) -> str:
+        cls = type(self)
+        return f"{cls.__module__}.{cls.__qualname__}({self.data!r})"
+
+    def __delitem__(self, key: int | tuple[str, int], /):
+        pop = self.data.pop
+        val = pop(key)
+        pop(val, None)
+
+    def __getitem__(self, key: int | tuple[str, int], /) -> tuple[str, int] | int:
+        return self.data[key]
+
+    def __setitem__(self, key: int | tuple[str, int], val: tuple[str, int] | int, /):
+        self.pop(key, None)
+        data = self.data
+        data[key] = val
+        data[val] = key
+
+    def __iter__(self, /) -> Iterator[int | tuple[str, int]]:
+        return iter(self.data)
+
+    def __len__(self, /) -> int:
+        return len(self.data)
+
+    def get_name(self, id: int, /) -> str:
+        return cast(tuple[str, int], self[id])[0]
+
+    def get_parent_id(self, id: int, /) -> int:
+        return cast(tuple[str, int], self[id])[1]
+
+    def get_id(self, name_or_patht: str | Sequence[str], /, pid: int = 0) -> int:
+        if isinstance(name_or_patht, str):
+            name = name_or_patht
+            return cast(int, self[(name, pid)])
+        else:
+            patht = name_or_patht
+            if not patht:
+                return pid
+            elif not patht[0]:
+                pid = 0
+            for name in patht:
+                if not name:
+                    continue
+                pid = cast(int, self[(name, pid)])
+            return pid
+
+    def get_parent(self, id: int = 0, /) -> AncestorDict:
+        if not id:
+            return {"id": 0, "parent_id": 0, "name": ""}
+        name, pid = cast(tuple[str, int], self[id])
+        return {"id": id, "parent_id": pid, "name": name}
+
+    def get_ancestors(self, id: int = 0, /) -> list[AncestorDict]:
+        ancestors: list[AncestorDict] = []
+        add_ancestor = ancestors.append
+        while id:
+            name, pid = cast(tuple[str, int], self[id])
+            add_ancestor(cast(AncestorDict, {"id": id, "parent_id": pid, "name": name}))
+            id = pid
+        add_ancestor(cast(AncestorDict, {"id": 0, "parent_id": 0, "name": ""}))
+        ancestors.reverse()
+        return ancestors
+
+    def get_patht(self, id: int = 0, /) -> list[str]:
+        if not id:
+            return [""]
+        patht: list[str] = []
+        add_part = patht.append
+        while id:
+            name, id = cast(tuple[str, int], self[id])
+            add_part(name)
+        add_part("")
+        patht.reverse()
+        return patht
 
 
 class P115UID(str):

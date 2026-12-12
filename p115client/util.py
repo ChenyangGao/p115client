@@ -7,14 +7,14 @@ __all__ = [
     "determine_part_size", "to_cdn_url", "is_valid_id", "is_valid_sha1", 
     "is_valid_name", "is_valid_pickcode", "posix_escape_name", "lock_as_async", 
     "call_with_lock", "get_stable_point", "set_stable_point", "get_user_key", 
-    "set_user_key", "normalize_pickcode", 
+    "set_user_key", "normalize_pickcode", "id_to_dirnode_set", "id_to_dirnode_pop", 
 ]
 __doc__ = "这个模块提供了一些工具函数，且不依赖于 p115client.client 中的实现"
 
 from asyncio import sleep as async_sleep
 from collections import UserDict
 from collections.abc import (
-    Callable, Container, Coroutine, Mapping, Sequence, 
+    Callable, Container, Coroutine, Mapping, MutableMapping, Sequence, 
 )
 from contextlib import (
     contextmanager, asynccontextmanager, suppress, AbstractAsyncContextManager, 
@@ -41,15 +41,15 @@ except ImportError:
     from json import dumps as _dumps, loads
     dumps = lambda o, /: _dumps(o, ensure_ascii=False).encode("utf-8")
 from p115pickcode import is_valid_pickcode, to_id, to_pickcode
+from undefined import undefined, Undefined
 from urllib3_future_request import request
 from yarl import URL
 
-from .const import _CACHE_DIR, SSOENT_TO_APP, ACTUAL_TYPE_TO_SUFFIXES
+from .const import _CACHE_DIR, SSOENT_TO_APP, ACTUAL_TYPE_TO_SUFFIXES, ID_TO_DIRNODE_CACHE
 
 
 URL_PATH_TRANSTAB: Final = {b: f"%{b:X}" for b in b"?#"}
-CRE_115_CHARREF_sub: Final = re_compile("\\[\x02([0-9]+)\\]").sub
-CRE_SHARE_LINK_search: Final = re_compile(r"(?:^|(?<=/))(?P<share_code>[a-z0-9]+)((?:-|\?password=|\?)(?P<receive_code>[a-z0-9]{4})(?!==))?$").search
+CRE_SHARE_LINK_search: Final = re_compile(r"(?:^|(?<=/))(?P<share_code>[a-z0-9]+)((?:[+-:]|\?(?:password|receive_code|code)=|\?)(?P<receive_code>[a-z0-9]{4})(?!==))?$").search
 CRE_ERR_JPG_search: Final = re_compile(r"/err/([0-9]+).jpg$").search
 
 
@@ -147,7 +147,7 @@ def _load_all_sub_modules():
     module_prefix = f_globals["__name__"] + "."
     __all__ = f_globals.setdefault("__all__", [])
     for path in sorted(ppath.iterdir(), key=lambda a: a.is_dir()):
-        if path.name.startswith("_") or not path.stem.isidentifier():
+        if path.name.startswith(("_", "#")) or not path.stem.isidentifier():
             continue
         if path.is_file() and path.suffix not in all_suffixes():
             continue
@@ -446,16 +446,21 @@ def share_extract_payload(link: str, /) -> SharePayload:
         raise ValueError("can't extract share_code from {link!r}")
 
 
-def unescape_115_charref(s: str, /) -> str:
+def unescape_115_charref(
+    s: str, 
+    /, 
+    *, 
+    _sub=re_compile(r"\[\x02([0-9]+)\]").sub, 
+) -> str:
     """对 115 的字符引用进行解码
 
     :example:
 
         .. code:: python
 
-            unescape_115_charref("[\x02128074]0号：优质资源") == "👊0号：优质资源"
+            assert unescape_115_charref("[\x02128074]") == "👊"
     """
-    return CRE_115_CHARREF_sub(lambda a: chr(int(a[1])), s)
+    return _sub(lambda a, /: chr(int(a[1])), s)
 
 
 def determine_part_size(
@@ -622,4 +627,51 @@ def normalize_pickcode(pickcode: str, /):
     if not pickcode.startswith("f"):
         return pickcode
     return to_pickcode(to_id(pickcode), stable_point=pickcode)
+
+
+def id_to_dirnode_set(
+    data: int | str | MutableMapping[int | tuple[str, int], tuple[str, int] | int], 
+    /, 
+    key: int | tuple[str, int], 
+    val: tuple[str, int] | int, 
+):
+    if not isinstance(data, MutableMapping):
+        data = ID_TO_DIRNODE_CACHE[data]
+    id_to_dirnode_pop(data, key, None)
+    data[key] = val
+    data[val] = key
+
+
+@overload
+def id_to_dirnode_pop(
+    data: int | str | MutableMapping[int | tuple[str, int], tuple[str, int] | int], 
+    /, 
+    key: int | tuple[str, int], 
+    default: Undefined = undefined, 
+) -> tuple[str, int] | int:
+    ...
+@overload
+def id_to_dirnode_pop[D](
+    data: int | str | MutableMapping[int | tuple[str, int], tuple[str, int] | int], 
+    /, 
+    key: int | tuple[str, int], 
+    default: D, 
+) -> tuple[str, int] | int | D:
+    ...
+def id_to_dirnode_pop[D](
+    data: int | str | MutableMapping[int | tuple[str, int], tuple[str, int] | int], 
+    /, 
+    key: int | tuple[str, int], 
+    default: Undefined | D = undefined, 
+) -> tuple[str, int] | int | D:
+    if not isinstance(data, MutableMapping):
+        data = ID_TO_DIRNODE_CACHE[data]
+    try:
+        val = data.pop(key)
+        data.pop(val, None)
+    except KeyError:
+        if default is undefined:
+            raise
+        return cast(D, default)
+    return val
 

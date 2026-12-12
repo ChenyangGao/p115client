@@ -22,7 +22,7 @@ from iterutils import run_gen_step, run_gen_step_iter, with_iter_next, Yield
 from ..client import check_response, P115Client
 from ..exception import throw
 from ..tool import extract_iter_files, extract_iterdir
-from ..type import P115URL
+from ..type import P115URL, IdToDirnodeProxy
 from ..util import lock_as_async
 from .fs_base import IDOrPathType, P115PathBase, P115FileSystemBase
 
@@ -43,8 +43,9 @@ class P115ZipFileSystem(P115FileSystemBase[P115ZipPath]):
         pickcode: str, 
         refresh: bool = False, 
         id_to_readdir: None | int | dict[int, dict[int, MutableMapping]] = None, 
+        id_to_dirnode: None | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     ):
-        super().__init__(client, refresh=refresh, id_to_readdir=id_to_readdir)
+        super().__init__(client, refresh=refresh, id_to_readdir=id_to_readdir, id_to_dirnode=id_to_dirnode)
         self.pickcode = pickcode
         self._path_to_id: dict[str, int] = {"/": 0}
         self._id_to_path: dict[int, str] = {0: "/"}
@@ -448,7 +449,6 @@ class P115ZipFileSystem(P115FileSystemBase[P115ZipPath]):
                 return
             path_to_id    = self._path_to_id
             id_to_path    = self._id_to_path
-            id_to_dirnode = self.id_to_dirnode
             id_to_readdir = self.id_to_readdir
             id_to_attr    = self.id_to_attr
             get_id = count(1).__next__
@@ -471,7 +471,7 @@ class P115ZipFileSystem(P115FileSystemBase[P115ZipPath]):
                         "is_dir": True, 
                         "path": dir_, 
                     })
-                    id_to_dirnode[cid] = (name, pid)
+                    IdToDirnodeProxy(self.id_to_dirnode)[cid] = (name, pid)
                     id_to_readdir[cid] = {}
                     return cid
             with with_iter_next(extract_iter_files(

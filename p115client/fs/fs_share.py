@@ -128,8 +128,9 @@ class P115ShareFileSystem(P115FileSystemBase):
         receive_code: None | str = None, 
         refresh: bool = False, 
         id_to_readdir: None | int | dict[int, dict[int, MutableMapping]] = None, 
+        id_to_dirnode: None | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None
     ):
-        super().__init__(client, refresh=refresh, id_to_readdir=id_to_readdir)
+        super().__init__(client, refresh=refresh, id_to_readdir=id_to_readdir, id_to_dirnode=id_to_dirnode)
         self.share_code = share_code
         self.receive_code = receive_code or ""
 
@@ -301,8 +302,8 @@ class P115ShareFileSystem(P115FileSystemBase):
             share_code=self.share_code, 
             receive_code=self.receive_code, 
             cid=self.id if id < 0 else id, 
-            normalize_attr=normalize_attr_simple, 
             id_to_dirnode=self.id_to_dirnode, 
+            normalize_attr=normalize_attr_simple, 
             async_=async_, 
             **request_kwargs, 
         )

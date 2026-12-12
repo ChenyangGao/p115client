@@ -22,7 +22,7 @@ from stat import S_IFDIR, S_IFREG
 from threading import Lock
 from time import time
 from typing import (
-    cast, overload, Any, ClassVar, Final, Literal, Self, TypedDict, 
+    cast, overload, Any, ClassVar, Final, Literal, Self, 
 )
 from weakref import WeakValueDictionary
 
@@ -37,7 +37,6 @@ from hashtools import (
     HashObj, file_digest, file_mdigest, file_digest_async, file_mdigest_async, 
 )
 from httpfile import AsyncHTTPFileReader, HTTPFileReader
-from id2dirnode import IdToDirnode
 from iterdir import iterdir_generic, walk_generic
 from iterutils import (
     map as do_map, run_gen_step, run_gen_step_iter, with_iter_next, 
@@ -48,18 +47,12 @@ from undefined import undefined, is_undefined, Undefined
 
 from ..client import P115Client
 from ..exception import throw
-from ..type import P115URL
+from ..type import AncestorDict, IdToDirnodeProxy, P115URL
 
 
 type IDOrPathType = int | str | Sequence[str] | Mapping | P115PathBase
 
 ED2K_NAME_TRANSTAB: Final = dict(zip(b"/|", ("%2F", "%7C")))
-
-
-class AncestorDict(TypedDict):
-    id: int
-    parent_id: int
-    name: str
 
 
 class P115PathBase:
@@ -1784,6 +1777,7 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
         client: str | PathLike | P115Client, 
         refresh: bool = False, 
         id_to_readdir: None | int | dict[int, dict[int, MutableMapping]] = None, 
+        id_to_dirnode: None | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     ):
         if isinstance(client, (str, PathLike)):
             client = P115Client(client)
@@ -1798,8 +1792,10 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
             else:
                 id_to_readdir = LRUDict(maxsize)
         self.id_to_readdir: dict[int, dict[int, MutableMapping]] = id_to_readdir
+        if id_to_dirnode is None:
+            id_to_dirnode = {}
+        self.id_to_dirnode = id_to_dirnode
         self.id_to_attr: MutableMapping[int, MutableMapping] = WeakValueDictionary()
-        self.id_to_dirnode = IdToDirnode()
         self._pid_name_to_attr: MutableMapping[tuple[int, str], MutableMapping] = WeakValueDictionary()
         self._readdir_locks: LRUDict[int, Any] = LRUDict(1024, default_factory=Lock)
         self._readdir_alocks: LRUDict[int, Any] = LRUDict(1024, default_factory=AsyncLock)
@@ -1859,7 +1855,7 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> Iterable[MutableMapping] | AsyncIterable[MutableMapping]:
-        """迭代获取某个目录下直属的文件或目录的信息，并且需要负责更新 `self.id_to_dirnode`
+        """迭代获取某个目录下直属的文件或目录的信息
         """
 
     @overload
@@ -2502,12 +2498,12 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
                     async_=async_, 
                     **request_kwargs, 
                 )
-            get_id = self.id_to_dirnode.get_id
+            id_to_dirnode = self.id_to_dirnode
             readdir = self.readdir
             for name in patht[:-1]:
                 if not refresh:
                     try:
-                        pid = get_id([name], parent_id=pid)
+                        pid = cast(int, id_to_dirnode[(name, pid)])
                         continue
                     except KeyError:
                         pass
@@ -2689,7 +2685,7 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
             pancestors: None | list[AncestorDict] = None
             if not refresh:
                 try:
-                    pancestors = self.id_to_dirnode.get_ancestors(pid)
+                    pancestors = IdToDirnodeProxy(self.id_to_dirnode).get_ancestors(pid)
                 except KeyError:
                     pass
             if pancestors is None:
@@ -2742,7 +2738,7 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
                 return [{"id": 0, "parent_id": 0, "name": ""}]
             if not refresh:
                 try:
-                    return self.id_to_dirnode.get_ancestors(cid)
+                    return IdToDirnodeProxy(self.id_to_dirnode).get_parent(cid)
                 except KeyError:
                     pass
             attr = yield self.get_attr(
@@ -2834,14 +2830,15 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
             patht: Sequence[str]
             if not refresh:
                 try:
+                    id_to_dirnode_proxy = IdToDirnodeProxy(self.id_to_dirnode)
                     if isinstance(id_or_path, str):
                         patht, go_up = splits(id_or_path)
                         while pid and go_up:
-                            pid = self.id_to_dirnode.get_parent_id(pid)
+                            pid = id_to_dirnode_proxy.get_parent_id(pid)
                             go_up -= 1
                     else:
                         patht = id_or_path
-                    return self.id_to_dirnode.get_id(patht, pid)
+                    return id_to_dirnode_proxy.get_id(patht, pid)
                 except KeyError:
                     pass
             attr = yield self.get_attr(
@@ -2907,8 +2904,9 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
             if pid is None:
                 pid = self.id
             if not refresh and isinstance(id_or_path, int):
+                id_to_dirnode_proxy = IdToDirnodeProxy(self.id_to_dirnode)
                 try:
-                    return self.id_to_dirnode.get_parent_id(id_or_path)
+                    return id_to_dirnode_proxy.get_parent_id(id_or_path)
                 except KeyError:
                     pass
             attr = yield self.get_attr(
@@ -3022,7 +3020,7 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
                     return [""]
                 if not refresh:
                     try:
-                        return self.id_to_dirnode.get_patht(id)
+                        return IdToDirnodeProxy(self.id_to_dirnode).get_patht(id)
                     except KeyError:
                         pass
                 ancestors = yield self.get_ancestors(
@@ -4436,7 +4434,7 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> stat_result | Coroutine[Any, Any, stat_result]:
-        "检查文件或目录的属性，就像 `os.stat`"
+        "检查文件或目录的属性，就像 ``os.stat``"
         def gen_step():
             attr = yield self.get_attr(
                 id_or_path, 
@@ -4527,6 +4525,4 @@ class P115FileSystemBase[P115PathType: P115PathBase](ABC):
 
 # TODO: 增加方法 id_to_path 和 path_to_id 以加快查询速度
 # TODO: 尽量先用数据库查一下，再去做下一步（如果不确定是不是目录，先用数据库查一下，成功就ok，不行再另外搞）
-# TODO: 有时还需要路径到 id 到映射，或者 id_to_dirnode 中 name 到 id 到映射
 # TODO: 如果是 NO_INCREMENT，那么自动构建 id 和 path 之间的映射，否则只构建 pid_to_names 的映射
-# TODO: id_to_dirnode 在并发写入时，会有 database is locked 的问题

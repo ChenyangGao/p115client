@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
 from inspect import isawaitable
 from os import PathLike
 from time import time
-from typing import overload, Any, Literal
+from typing import cast, overload, Any, Literal
 
 from asynctools import ensure_async
 from iterutils import (
@@ -233,7 +233,7 @@ def updatedb_dir(
         upsert = wrap_async(upsert_items, async_, threaded=True)
         ids: set[int] = {t for t, in query(con, "SELECT id FROM data WHERE parent_id=? AND is_alive", cid)}
         try:
-            id_to_dirnode: dict[int, tuple[str, int]] = {}
+            id_to_dirnode: dict[int | tuple[str, int], tuple[str, int] | int] = {}
             with with_iter_next(chunked(iterdir(
                 client, 
                 cid, 
@@ -257,7 +257,7 @@ def updatedb_dir(
             if fid := cid:
                 ancestors: list[dict] = []
                 while fid:
-                    name, pid = id_to_dirnode[fid]
+                    name, pid = cast(tuple[str, int], id_to_dirnode[fid])
                     ancestors.append({"id": fid, "name": name, "parent_id": pid, "is_alive": True})
                     fid = pid
                 yield from locked_gen_step(

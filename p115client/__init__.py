@@ -14,7 +14,7 @@ if False:
     from .client import *
     from .const import *
     from .exception import *
-    from .fs import *
+    #from .fs import *
     from .part import *
     from .tool import *
     from .type import *

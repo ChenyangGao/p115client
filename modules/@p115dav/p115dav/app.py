@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # encoding: utf-8
 
-__author__ = "ChenyangGao <https://chenyanggao.github.io>"
 __all__ = ["make_application"]
 
 from asyncio import create_task, sleep, to_thread, Lock, Task, Queue

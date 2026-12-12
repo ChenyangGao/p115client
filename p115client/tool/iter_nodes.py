@@ -30,14 +30,14 @@ from concurrenttools import conmap, iter_page, iter_page_multi
 from http_response import get_status_code, is_timeouterror
 from iterutils import (
     chunked, as_gen_step, chain_from_iterable, run_gen_step_iter, with_iter_next, 
-    map as do_map, filter as do_filter, Yield, YieldFrom, 
+    map as do_map, filter as do_filter, Yield, 
 )
 from p115pickcode import to_id
 
 from ..client import check_response, json_maybe_decrypt_parse, P115Client, P115OpenClient
 from ..const import ID_TO_DIRNODE_CACHE
 from ..exception import P115Warning
-from ..util import posix_escape_name, unescape_115_charref
+from ..util import posix_escape_name, id_to_dirnode_set
 from .attr import (
     normalize_attr, normalize_attr_simple, _get_id, _get_pickcode, 
     update_resp_ancestors, overview_attr, OverviewAttr, 
@@ -55,7 +55,7 @@ def iter_fs_nodes(
     page_size: int = 0, 
     first_page_size: int = 0, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     use_media_api: bool = False, 
     raise_for_changed_count: bool = False, 
     ensure_file: None | bool = None, 
@@ -76,7 +76,7 @@ def iter_fs_nodes(
     page_size: int = 0, 
     first_page_size: int = 0, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     use_media_api: bool = False, 
     raise_for_changed_count: bool = False, 
     ensure_file: None | bool = None, 
@@ -96,7 +96,7 @@ def iter_fs_nodes(
     page_size: int = 0, 
     first_page_size: int = 0, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     use_media_api: bool = False, 
     raise_for_changed_count: bool = False, 
     ensure_file: None | bool = None, 
@@ -239,7 +239,7 @@ def iter_fs_nodes(
                         attr = info = normalize_attr(info)
                     if attr["is_dir"]:
                         if id_to_dirnode is not ...:
-                            id_to_dirnode[attr["id"]] = (attr["name"], attr["parent_id"])
+                            id_to_dirnode_set(id_to_dirnode, attr["id"], (attr["name"], attr["parent_id"]))
                         if ensure_file is True:
                             continue
                     elif ensure_file is False:
@@ -273,7 +273,7 @@ def iter_download_nodes(
     use_supervision: bool = False, 
     get_raw: bool = False, 
     start_depth: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_page: int = 0, 
@@ -294,7 +294,7 @@ def iter_download_nodes(
     use_supervision: bool = False, 
     get_raw: bool = False, 
     start_depth: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_page: int = 0, 
@@ -314,7 +314,7 @@ def iter_download_nodes(
     use_supervision: bool = False, 
     get_raw: bool = False, 
     start_depth: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_page: int = 0, 
@@ -325,6 +325,9 @@ def iter_download_nodes(
     **request_kwargs, 
 ) -> Iterator[dict] | AsyncIterator[dict]:
     """获取一个目录内所有的文件或者目录的信息（简略）
+
+    .. caution::
+        应该是 BUG，当拉取目录列表（``files=False``），即使数目正确，也可能因为重复而遗漏，因为不能保证服务器后台的排序在整个拉取过程中保持一致
 
     :param client: 115 客户端或 cookies
     :param pickcodes: 若干个目录的 pickcode 或 id，如果为空，则是根目录
@@ -391,7 +394,7 @@ def iter_download_nodes(
                     }
                 if id_to_dirnode is not ... and id_to_dirnode is not None:
                     for attr in attrs:
-                        id_to_dirnode[attr["id"]] = (attr["name"], attr["parent_id"])
+                        id_to_dirnode_set(id_to_dirnode, attr["id"], (attr["name"], attr["parent_id"]))
         return data
     call = partial(get_nodes, **dict(request_kwargs, parse=parse, async_=async_))
     is_multi = True
@@ -414,7 +417,7 @@ def iter_download_nodes(
         def gen_step():
             nonlocal pickcodes, start_depth
             pickcodes = cast(Sequence[str], pickcodes)
-            if not pickcodes or start_depth > 0:
+            if not pickcodes[0] or start_depth > 0:
                 pcs = pickcodes
                 pickcodes = []
                 add_pickcode = pickcodes.append
@@ -464,7 +467,7 @@ def iter_download_nodes(
             start_depth -= 1
             if keep_order or start_depth > 0:
                 for pickcode in pickcodes:
-                    yield YieldFrom(iter_download_nodes(
+                    yield Yield(iter_download_nodes(
                         client, 
                         pickcode, 
                         page_size=page_size, 
@@ -475,7 +478,7 @@ def iter_download_nodes(
                         id_to_dirnode=id_to_dirnode, 
                         keep_order=keep_order, 
                         cooldown=cooldown, 
-                        max_workers=max_workers,  
+                        max_workers=max_workers, 
                         app=app, 
                         async_=async_, 
                         **request_kwargs, 
@@ -495,12 +498,11 @@ def iter_download_nodes(
                     while True:
                         resp = yield get_next()
                         check_response(resp)
-                        if id_to_dirnode is not ... and id_to_dirnode:
-                            info = resp["data"]["root"]
-                            cid = int(info["fid"])
-                            name = info["fn"]
-                            if (t := id_to_dirnode.get(cid)) and name != t[0]:
-                                id_to_dirnode[cid] = (name, t[1])
+                        if id_to_dirnode is not ... and id_to_dirnode and (root := resp.get("root")):
+                            cid = int(root["fid"])
+                            name = root["fn"]
+                            if (t := cast(tuple[str, int] | None, id_to_dirnode.get(cid))) and name != t[0]:
+                                id_to_dirnode_set(id_to_dirnode, cid, (name, t[1]))
                         if ls := resp.get("list"):
                             yield Yield(ls)
     else:
@@ -521,12 +523,11 @@ def iter_download_nodes(
                 while True:
                     resp = yield get_next()
                     check_response(resp)
-                    if id_to_dirnode is not ... and id_to_dirnode:
-                        info = resp["data"]["root"]
-                        cid = int(info["fid"])
-                        name = info["fn"]
-                        if (t := id_to_dirnode.get(cid)) and name != t[0]:
-                            id_to_dirnode[cid] = (name, t[1])
+                    if id_to_dirnode is not ... and id_to_dirnode and (root := resp.get("root")):
+                        cid = int(root["fid"])
+                        name = root["fn"]
+                        if (t := cast(tuple[str, int] | None, id_to_dirnode.get(cid))) and name != t[0]:
+                            id_to_dirnode_set(id_to_dirnode, cid, (name, t[1]))
                     if ls := resp.get("list"):
                         yield Yield(ls)
     it = run_gen_step_iter(gen_step, async_)
@@ -579,7 +580,7 @@ def iter_download_nodes(
                     f_pickcode, f_name = "pickcode", "name"
                 if "sha1" in attrs[0]:
                     nodes: dict = {
-                        node["pick_code"]: unescape_115_charref(node["file_name"]) 
+                        node["pick_code"]: node["file_name"]
                         for node in data
                     }
                     for attr in attrs:
@@ -588,7 +589,7 @@ def iter_download_nodes(
                 else:
                     nodes = {
                         node["pick_code"]: (
-                            unescape_115_charref(node["file_name"]), 
+                            node["file_name"], 
                             node["sha1"], 
                         ) for node in data
                     }
@@ -642,7 +643,7 @@ def iter_nodes(
     with_path: bool = False, 
     path_already: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     batch_size: int = 5_000, 
     max_workers: None | int = None, 
     sleep_interval: float = 1, 
@@ -664,7 +665,7 @@ def iter_nodes(
     with_path: bool = False, 
     path_already: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     batch_size: int = 5_000, 
     max_workers: None | int = None, 
     sleep_interval: float = 1, 
@@ -685,7 +686,7 @@ def iter_nodes(
     with_path: bool = False, 
     path_already: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     batch_size: int = 5_000, 
     max_workers: None | int = None, 
     sleep_interval: float = 1, 
@@ -773,7 +774,7 @@ def iter_nodes_and_ancestors(
     client: str | PathLike | P115Client, 
     ids: Iterable[int | str | Mapping], 
     skim: bool = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     batch_size: int = 5_000, 
     max_workers: None | int = None, 
     sleep_interval: float = 1, 
@@ -790,7 +791,7 @@ def iter_nodes_and_ancestors(
     client: str | PathLike | P115Client, 
     ids: Iterable[int | str | Mapping], 
     skim: bool = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     batch_size: int = 5_000, 
     max_workers: None | int = None, 
     sleep_interval: float = 1, 
@@ -806,7 +807,7 @@ def iter_nodes_and_ancestors(
     client: str | PathLike | P115Client, 
     ids: Iterable[int | str | Mapping], 
     skim: bool = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     batch_size: int = 5_000, 
     max_workers: None | int = None, 
     sleep_interval: float = 1, 
@@ -869,7 +870,7 @@ def iter_nodes_and_ancestors(
                     attr = yield get_next()
                     fid, pid = attr["id"], attr["parent_id"]
                     if attr["is_dir"] and fid not in id_to_dirnode:
-                        id_to_dirnode[fid] = (attr["name"], pid)
+                        id_to_dirnode_set(id_to_dirnode, fid, (attr["name"], pid))
                     if pid and pid not in id_to_dirnode:
                         add_fid(pid)
                     yield Yield(attr)
@@ -938,7 +939,7 @@ def iter_nodes_by_file_skim(
         nodes = resp["data"]
         for node in nodes:
             node["id"] = int(node.pop("file_id"))
-            node["name"] = unescape_115_charref(node.pop("file_name"))
+            node["name"] = node.pop("file_name")
             node["size"] = int(node.pop("file_size"))
             node["pickcode"] = node["pick_code"]
         if ensure_parent_id:
@@ -1748,7 +1749,7 @@ def iter_nodes_by_star(
     client: str | PathLike | P115Client, 
     ids: Iterable[int | str | Mapping], 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "android", 
     cooldown: None | float = None, 
     max_workers: None | int = 0, 
@@ -1762,7 +1763,7 @@ def iter_nodes_by_star(
     client: str | PathLike | P115Client, 
     ids: Iterable[int | str | Mapping], 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "android", 
     cooldown: None | float = None, 
     max_workers: None | int = 0, 
@@ -1775,7 +1776,7 @@ def iter_nodes_by_star(
     client: str | PathLike | P115Client, 
     ids: Iterable[int | str | Mapping], 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "android", 
     cooldown: None | float = None, 
     max_workers: None | int = 0, 

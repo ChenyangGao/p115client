@@ -25,7 +25,7 @@ from yarl import URL
 
 from ..client import check_response, P115Client
 from ..exception import throw, P115BusyOSError
-from ..type import P115URL
+from ..type import P115URL, IdToDirnodeProxy
 from ..tool import get_attr, get_ancestors, iterdir, normalize_attr_simple
 from ..util import call_with_lock
 from .fs_base import IDOrPathType, P115PathBase, P115FileSystemBase, AncestorDict
@@ -309,8 +309,9 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
         client: str | PathLike | P115Client, 
         refresh: bool = False, 
         id_to_readdir: None | int | dict[int, dict[int, MutableMapping]] = None, 
+        id_to_dirnode: None | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None
     ):
-        super().__init__(client, refresh=refresh, id_to_readdir=id_to_readdir)
+        super().__init__(client, refresh=refresh, id_to_readdir=id_to_readdir, id_to_dirnode=id_to_dirnode)
         self._fs_lock = Lock()
         self._fs_alock = AsyncLock()
 
@@ -416,7 +417,7 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
                 return [{"id": 0, "parent_id": 0, "name": ""}]
             if not refresh:
                 try:
-                    return self.id_to_dirnode.get_ancestors(cid)
+                    return IdToDirnodeProxy(self.id_to_dirnode).get_ancestors(cid)
                 except KeyError:
                     pass
             return (yield get_ancestors(
@@ -680,7 +681,7 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
             if children is not None:
                 children[fid] = self.id_to_attr[fid] = attr
                 self._pid_name_to_attr[(cid, attr["name"])] = attr
-                self.id_to_dirnode[fid] = (cname, cid)
+                IdToDirnodeProxy(self.id_to_dirnode)[fid] = (cname, cid)
             return attr
         return run_gen_step(gen_step, async_)
 
@@ -761,7 +762,7 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
                     except KeyError:
                         pass
                     if attr["is_dir"]:
-                        self.id_to_dirnode[fid] = (attr["name"], to_cid)
+                        IdToDirnodeProxy(self.id_to_dirnode)[fid] = (attr["name"], to_cid)
                     return attr
                 except P115BusyOSError:
                     continue
@@ -822,7 +823,7 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
                 )
                 try:
                     check_response(resp)
-                    self.id_to_dirnode.pop(fid, None)
+                    IdToDirnodeProxy(self.id_to_dirnode).pop(fid, None)
                     self.id_to_attr.pop(fid, None)
                     self.id_to_readdir.pop(fid, None)
                     try:

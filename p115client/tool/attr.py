@@ -9,7 +9,7 @@ __all__ = [
     "share_get_attr", "share_get_ancestors", "share_get_path", 
     "share_get_id", "share_get_id_to_path", "share_get_id_to_name", 
     "share_get_parent_id", "share_get_receive_code", "get_file_count", 
-    "get_dir_count", "dir_getid", "get_pickcode_stable_point", 
+    "get_dir_count", "get_pickcode_stable_point", 
 ]
 __doc__ = "这个模块提供了一些和文件或目录信息有关的函数"
 
@@ -31,17 +31,17 @@ from warnings import warn
 from dicttools import get_first
 from errno2 import errno
 from integer_tool import try_parse_int
-from iterutils import run_gen_step, with_iter_next
+from iterutils import run_gen_step, first_if, with_iter_next
 from p115pickcode import to_id, to_pickcode, get_stable_point
 from posixpatht import path_is_dir_form, splitext, splits
 
 from ..client import check_response, P115Client, P115OpenClient
 from ..const import CLASS_TO_TYPE, SUFFIX_TO_TYPE, ID_TO_DIRNODE_CACHE
 from ..exception import throw, P115Warning
-from ..type import P115ID
+from ..type import AncestorDict, IdToDirnodeProxy, P115ID
 from ..util import (
-    posix_escape_name, share_extract_payload, unescape_115_charref, 
-    is_valid_id, is_valid_sha1, is_valid_name, is_valid_pickcode, 
+    posix_escape_name, share_extract_payload, is_valid_id, is_valid_sha1, 
+    is_valid_name, is_valid_pickcode, id_to_dirnode_set, 
 )
 
 
@@ -142,7 +142,7 @@ def overview_attr(info: Mapping, /) -> OverviewAttr:
 
 def update_resp_ancestors(
     resp: dict, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     /, 
     error: None | OSError = FileNotFoundError(errno.ENOENT, "not found"), 
 ) -> dict:
@@ -156,7 +156,6 @@ def update_resp_ancestors(
             add_ancestor({"id": 0, "parent_id": 0, "name": ""})
         for info in resp["path"][start_idx:]:
             id, name, pid = int(info["cid"]), info["name"], int(info["pid"])
-            name = unescape_115_charref(name)
             add_ancestor({"id": id, "parent_id": pid, "name": name})
             if need_update_id_to_dirnode:
                 cast(MutableMapping, id_to_dirnode)[id] = (name, pid)
@@ -178,21 +177,21 @@ def update_resp_ancestors(
         info = resp["paths"][0]
         pid = int(info["file_id"])
         if pid:
-            name = unescape_115_charref(info["file_name"])
+            name = info["file_name"]
             ancestors.append({"id": pid, "name": name})
             warn(f"found a dangling node: {resp!r}", category=P115Warning)
         else:
             ancestors.append({"id": 0, "parent_id": 0, "name": ""})
         for info in resp["paths"][1:]:
             id = int(info["file_id"])
-            name = unescape_115_charref(info["file_name"])
+            name = info["file_name"]
             add_ancestor({"id": id, "parent_id": pid, "name": name})
             if need_update_id_to_dirnode:
                 cast(MutableMapping, id_to_dirnode)[id] = (name, pid)
             pid = id
         resp["parent_id"] = pid
         id = resp["id"] = resp["file_id"]
-        name = resp["name"] = unescape_115_charref(resp["file_name"])
+        name = resp["name"] = resp["file_name"]
         is_dir = resp["is_dir"] = not resp["sha1"]
         add_ancestor({"id": id, "parent_id": pid, "name": name})
         if need_update_id_to_dirnode and is_dir:
@@ -404,7 +403,7 @@ def normalize_attr_app(
             ("aid", "area_id"),           # 域 id，表示文件的状态：1:正常 7:删除(回收站) 120:彻底删除
             ("all_skip_login", "all_skip_login"), # 是否支持免登录下载
             ("audio_play_long", "audio_play_long"), # 音频长度
-            ("current_time", "current_time"), # 视频当前播放位置（从头开始到此为第 `current_time` 秒）
+            ("current_time", "current_time"), # 视频当前播放位置（从头开始到此为第 ``current_time`` 秒）
             ("d_img", "d_img"),           # 目录封面
             ("def", "defination"),        # 视频清晰度：1:标清 2:高清 3:超清 4:1080P 5:4k 100:原画
             ("def2", "defination2"),      # 视频清晰度：1:标清 2:高清 3:超清 4:1080P 5:4k 100:原画
@@ -695,9 +694,10 @@ def type_of_attr(attr: str | Mapping, /) -> int:
 @overload
 def get_attr(
     client: str | PathLike | P115Client, 
-    id: int | str = 0, 
+    id: int | str | Mapping = 0, 
     skim: bool = False, 
     ensure_parent_id: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
     *, 
     async_: Literal[False] = False, 
@@ -707,9 +707,10 @@ def get_attr(
 @overload
 def get_attr(
     client: str | PathLike | P115Client, 
-    id: int | str = 0, 
+    id: int | str | Mapping = 0, 
     skim: bool = False, 
     ensure_parent_id: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
     *, 
     async_: Literal[True], 
@@ -718,9 +719,10 @@ def get_attr(
     ...
 def get_attr(
     client: str | PathLike | P115Client, 
-    id: int | str = 0, 
+    id: int | str | Mapping = 0, 
     skim: bool = False, 
     ensure_parent_id: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
     *, 
     async_: Literal[False, True] = False, 
@@ -732,6 +734,7 @@ def get_attr(
     :param id: 文件或目录的 id 或 pickcode
     :param skim: 是否获取简要信息（可避免风控）
     :param ensure_parent_id: 确保一定有 ``parent_id`` 字段
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -740,18 +743,20 @@ def get_attr(
     """
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
-    id = to_id(id)
+    if id_to_dirnode is None:
+        id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
+    id = _get_id(id)
     def gen_step():
         if skim:
             if not id:
                 return {
+                    "is_dir": True, 
                     "id": 0, 
                     "parent_id": 0, 
                     "name": "", 
                     "pickcode": "", 
                     "sha1": "", 
                     "size": 0, 
-                    "is_dir": True, 
                 }
             if ensure_parent_id:
                 if app in ("", "web", "desktop", "aps"):
@@ -777,16 +782,17 @@ def get_attr(
                     )
                 check_response(resp)
                 info = resp["data"]
-                if not info["file_name"]:
+                name = info["file_name"]
+                if not name:
                     throw(errno.ENOENT, id)
-                return {
+                attr = {
+                    "is_dir": not info["file_sha1"], 
                     "id": int(info["file_id"]), 
                     "parent_id": int(info["parent_id"]), 
-                    "name": unescape_115_charref(info["file_name"]), 
+                    "name": name, 
                     "pickcode": info["pick_code"], 
                     "sha1": info["file_sha1"], 
                     "size": int(info["file_size"]), 
-                    "is_dir": not info["file_sha1"], 
                     "file_type": try_parse_int(info["file_type"]), 
                     "is_collect": try_parse_int(info["is_collect"]), 
                 }
@@ -800,7 +806,7 @@ def get_attr(
                 info = resp["data"][0]
                 return {
                     "id": int(info["file_id"]), 
-                    "name": unescape_115_charref(info["file_name"]), 
+                    "name": info["file_name"], 
                     "pickcode": info["pick_code"], 
                     "sha1": info["sha1"], 
                     "size": int(info["file_size"]), 
@@ -846,19 +852,22 @@ def get_attr(
             if app in ("", "web", "desktop", "aps"):
                 resp = yield client.fs_file(id, async_=async_, **request_kwargs)
                 check_response(resp)
-                return normalize_attr_web(resp["data"][0])
+                attr = normalize_attr_web(resp["data"][0])
             else:
                 resp = yield client.fs_file_app(id, app=app, async_=async_, **request_kwargs)
                 check_response(resp)
-                return normalize_attr_app(resp["data"])
+                attr = normalize_attr_app(resp["data"])
+        if attr["is_dir"] and id_to_dirnode is not ...:
+            id_to_dirnode_set(id_to_dirnode, attr["id"], (attr["name"], attr["parent_id"]))
+        return attr
     return run_gen_step(gen_step, async_)
 
 
 @overload
 def get_info(
     client: str | PathLike | P115Client | P115OpenClient, 
-    id: int | str = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id: int | str | Mapping = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
     *, 
     async_: Literal[False] = False, 
@@ -868,8 +877,8 @@ def get_info(
 @overload
 def get_info(
     client: str | PathLike | P115Client | P115OpenClient, 
-    id: int | str = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id: int | str | Mapping = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
     *, 
     async_: Literal[True], 
@@ -878,8 +887,8 @@ def get_info(
     ...
 def get_info(
     client: str | PathLike | P115Client | P115OpenClient, 
-    id: int | str = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id: int | str | Mapping = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
     *, 
     async_: Literal[False, True] = False, 
@@ -903,11 +912,7 @@ def get_info(
         client = P115Client(client)
     if id_to_dirnode is None:
         id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
-    try:
-        id = to_id(id)
-    except ValueError:
-        if isinstance(client, P115Client) and app != "open":
-            raise
+    id = _get_id(id)
     def gen_step():
         if not isinstance(client, P115Client) or app == "open":
             resp = yield client.fs_info_open(
@@ -940,40 +945,40 @@ def get_info(
 @overload
 def get_ancestors(
     client: str | PathLike | P115Client | P115OpenClient, 
-    id: int | str | dict = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id: int | str | Mapping = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     ensure_file: None | bool = None, 
     refresh: bool = False, 
     app: str = "android", 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
-) -> list[dict]:
+) -> list[AncestorDict]:
     ...
 @overload
 def get_ancestors(
     client: str | PathLike | P115Client | P115OpenClient, 
-    id: int | str | dict = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id: int | str | Mapping = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     ensure_file: None | bool = None, 
     refresh: bool = False, 
     app: str = "android", 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
-) -> Coroutine[Any, Any, list[dict]]:
+) -> Coroutine[Any, Any, list[AncestorDict]]:
     ...
 def get_ancestors(
     client: str | PathLike | P115Client | P115OpenClient, 
-    id: int | str | dict = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id: int | str | Mapping = 0, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     ensure_file: None | bool = None, 
     refresh: bool = False, 
     app: str = "android", 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
-) -> list[dict] | Coroutine[Any, Any, list[dict]]:
+) -> list[AncestorDict] | Coroutine[Any, Any, list[AncestorDict]]:
     """获取某个节点对应的祖先节点列表（只有 "id"、"parent_id" 和 "name" 的信息）
 
     :param client: 115 客户端或 cookies
@@ -1004,57 +1009,32 @@ def get_ancestors(
         client = P115Client(client)
     if id_to_dirnode is None:
         id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
-    def get_ancestors_for_cid(cid: int, /) -> None | list[dict]:
-        ancestors: list[dict] = [{"id": 0, "parent_id": 0, "name": ""}]
+    def get_ancestors_for_cid(cid: int, /) -> None | list[AncestorDict]:
         if not cid:
-            return ancestors
+            return [{"id": 0, "parent_id": 0, "name": ""}]
         elif not refresh and id_to_dirnode is not ... and cid in id_to_dirnode:
-            parts: list[dict] = []
-            add_part = parts.append
             with suppress(KeyError):
-                while cid:
-                    name, pid = id_to_dirnode[cid]
-                    add_part({"id": cid, "name": name, "parent_id": pid})
-                    cid = pid
-                ancestors.extend(reversed(parts))
-                return ancestors
+                return IdToDirnodeProxy(id_to_dirnode).get_ancestors(cid)
         return None
     if app not in ("open", "aps") and isinstance(client, P115Client):
         def get_ancestors_by_info(id: int, /):
-            if app in ("", "web", "desktop", "aps"):
-                resp = yield client.fs_supervision(
-                    client.to_pickcode(id), 
-                    async_=async_, 
-                    **request_kwargs, 
-                )
-                if resp["state"] and not resp["data"]["file_name"]:
-                    throw(errno.ENOENT, id)
-            elif app == "document":
-                resp = yield client.fs_document(
-                    client.to_pickcode(id), 
-                    async_=async_, 
-                    **request_kwargs, 
-                )
-                if (data := resp.get("data")) and data.get("file_name"):
-                    resp["state"] = True
-            else:
-                resp = yield client.fs_supervision_app(
-                    client.to_pickcode(id), 
-                    app=app, 
-                    async_=async_, 
-                    **request_kwargs, 
-                )
-                if not resp["state"] and resp.get("msg") == "必传参数少了":
-                    throw(errno.ENOENT, id)
-            check_response(resp)
-            info = resp["data"]
-            pid = int(info["parent_id"])
+            attr = yield get_attr(
+                client, 
+                id, 
+                skim=True, 
+                ensure_parent_id=True, 
+                id_to_dirnode=id_to_dirnode, 
+                app=app, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+            pid = attr["parent_id"]
             ancestors = yield from get_ancestors_by_folder(pid)
-            ancestors.append({
+            ancestors.append(cast(AncestorDict, {
                 "id": id, 
                 "parent_id": pid, 
-                "name": info["file_name"], 
-            })
+                "name": attr["name"], 
+            }))
             return ancestors
         def get_ancestors_by_folder(cid: int, /):
             ancestors = get_ancestors_for_cid(cid)
@@ -1146,11 +1126,11 @@ def get_ancestors(
                         name = ""
                     if name:
                         ancestors = yield from get_ancestors(pid, ensure_file=False)
-                        ancestors.append({"id": id, "parent_id": pid, "name": name})
+                        ancestors.append(cast(AncestorDict, {"id": id, "parent_id": pid, "name": name}))
                         return ancestors
             else:
                 ensure_file = not is_dir
-        elif not (id := to_id(id)):
+        elif not (id := _get_id(id)):
             return [{"id": 0, "parent_id": 0, "name": ""}]
         return (yield from get_ancestors(id, ensure_file))
     return run_gen_step(gen_step, async_)
@@ -1159,10 +1139,10 @@ def get_ancestors(
 @overload
 def get_path(
     client: str | PathLike | P115Client | P115OpenClient, 
-    attr: int | str | dict = 0, 
+    id: int | str | Mapping = 0, 
     root_id: None | int | str = None, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     ensure_file: None | bool = None, 
     refresh: bool = False, 
     app: str = "android", 
@@ -1174,10 +1154,10 @@ def get_path(
 @overload
 def get_path(
     client: str | PathLike | P115Client | P115OpenClient, 
-    attr: int | str | dict = 0, 
+    id: int | str | Mapping = 0, 
     root_id: None | int | str = None, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     ensure_file: None | bool = None, 
     refresh: bool = False, 
     app: str = "android", 
@@ -1188,10 +1168,10 @@ def get_path(
     ...
 def get_path(
     client: str | PathLike | P115Client | P115OpenClient, 
-    attr: int | str | dict = 0, 
+    id: int | str | Mapping = 0, 
     root_id: None | int | str = None, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     ensure_file: None | bool = None, 
     refresh: bool = False, 
     app: str = "android", 
@@ -1202,13 +1182,13 @@ def get_path(
     """获取对应的路径（绝对路径或相对路径）
 
     :param client: 115 客户端或 cookies
-    :param attr: 待查询节点 id 或 pickcode 或信息字典（必须有 "id"，可选有 "parent_id" 或 "is_dir"）
+    :param id: 待查询节点 id 或 pickcode 或信息字典（必须有 "id"，可选有 "parent_id" 或 "is_dir"）
     :param root_id: 根目录 id 或 pickcode，如果指定此参数且不为 None，则返回相对路径，否则返回绝对路径
     :param escape: 对文件名进行转义
 
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
-        - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
+        - 如果为 False，则使用 ``posix_escape_name`` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
         - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
@@ -1218,7 +1198,7 @@ def get_path(
         - False: 确定是目录
         - None:  不确定
 
-    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 `id_to_dirnode` 中获取
+    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 ``id_to_dirnode`` 中获取
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -1231,17 +1211,15 @@ def get_path(
         else:
             escape = posix_escape_name
     escape = cast(None | Callable[[str], str], escape)
+    id = _get_id(id)
     if root_id is not None:
-        root_id = to_id(root_id)
+        root_id = _get_id(root_id)
     def gen_step():
-        if root_id is not None and (
-            not attr or 
-            (int(attr["id"]) if isinstance(attr, dict) else to_id(attr)) == root_id
-        ):
+        if id == root_id:
             return ""
         ancestors = yield get_ancestors(
             client, 
-            attr, 
+            id, 
             id_to_dirnode=id_to_dirnode, 
             ensure_file=ensure_file, 
             refresh=refresh, 
@@ -1274,11 +1252,9 @@ def get_id(
     size: int = -1, 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False, 
     refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
-    dont_use_getid: bool = False, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -1296,11 +1272,9 @@ def get_id(
     size: int = -1, 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False, 
     refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
-    dont_use_getid: bool = False, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -1317,11 +1291,9 @@ def get_id(
     size: int = -1, 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False, 
     refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
-    dont_use_getid: bool = False, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -1346,34 +1318,31 @@ def get_id(
         - False: 必须是目录
         - None: 可以是目录或文件
 
-    :param is_posixpath: 使用 posixpath，会把 "/" 转换为 "|"，因此解析的时候，会对 "|" 进行特别处理
-    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 `id_to_dirnode` 中获取
+    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 ``id_to_dirnode`` 中获取
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param app: 使用指定 app（设备）的接口
-    :param dont_use_getid: 不要使用 `client.fs_dir_getid` 或 `client.fs_dir_getid_app`，以便 `id_to_dirnode` 有缓存
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
 
     :return: 文件或目录的 id
     """
-    if id != -1:
-        if isinstance(id, int):
-            if id > 0 or not ensure_file:
-                return id
-        elif isinstance(id, (str, Sequence)):
-            value = id
-        else:
-            attr = id
-            if "id" in attr:
-                return int(attr["id"])
-            if "pickcode" in attr:
-                pickcode = attr["pickcode"]
-            if "path" in attr:
-                path = attr["path"]
-            if "sha1" in attr:
-                sha1 = attr["sha1"]
-            if "size" in attr:
-                size = attr["size"]
+    if isinstance(id, int):
+        if id >= 0:
+            return id
+    elif isinstance(id, (str, Sequence)):
+        value = id
+    else:
+        attr = id
+        if "id" in attr:
+            return int(attr["id"])
+        if "pickcode" in attr:
+            pickcode = attr["pickcode"]
+        if "path" in attr:
+            path = attr["path"]
+        if "sha1" in attr:
+            sha1 = attr["sha1"]
+        if "size" in attr:
+            size = attr["size"]
     if isinstance(value, Mapping) and not (pickcode or sha1 or name or path):
         attr = value
         if "id" in attr:
@@ -1405,6 +1374,8 @@ def get_id(
             size=size, 
             cid=cid, 
             ensure_file=ensure_file, 
+            refresh=refresh, 
+            id_to_dirnode=id_to_dirnode, 
             app=app, 
             async_=async_, 
             **request_kwargs, 
@@ -1415,11 +1386,9 @@ def get_id(
             path=path, 
             cid=cid, 
             ensure_file=ensure_file, 
-            is_posixpath=is_posixpath, 
             refresh=refresh, 
             id_to_dirnode=id_to_dirnode, 
             app=app, 
-            dont_use_getid=dont_use_getid, 
             async_=async_, 
             **request_kwargs, 
         )
@@ -1450,6 +1419,8 @@ def get_id(
                     size=size, 
                     cid=cid, 
                     ensure_file=ensure_file, 
+                    refresh=refresh, 
+                    id_to_dirnode=id_to_dirnode, 
                     app=app, 
                     async_=async_, 
                     **request_kwargs, 
@@ -1460,11 +1431,9 @@ def get_id(
             path=value, 
             cid=cid, 
             ensure_file=ensure_file, 
-            is_posixpath=is_posixpath, 
             refresh=refresh, 
             id_to_dirnode=id_to_dirnode, 
             app=app, 
-            dont_use_getid=dont_use_getid, 
             async_=async_, 
             **request_kwargs, 
         )
@@ -1476,11 +1445,9 @@ def get_id_to_path(
     path: str | Sequence[str], 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False, 
     refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
-    dont_use_getid: bool = False, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -1492,11 +1459,9 @@ def get_id_to_path(
     path: str | Sequence[str], 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False, 
     refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
-    dont_use_getid: bool = False, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -1507,11 +1472,9 @@ def get_id_to_path(
     path: str | Sequence[str], 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False, 
     refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
-    dont_use_getid: bool = False, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -1527,11 +1490,9 @@ def get_id_to_path(
         - False: 必须是目录
         - None: 可以是目录或文件
 
-    :param is_posixpath: 使用 posixpath，会把 "/" 转换为 "|"，因此解析的时候，会对 "|" 进行特别处理
-    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 `id_to_dirnode` 中获取
+    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 ``id_to_dirnode`` 中获取
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param app: 使用指定 app（设备）的接口
-    :param dont_use_getid: 不要使用 `client.fs_dir_getid` 或 `client.fs_dir_getid_app`，以便 `id_to_dirnode` 有缓存
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
 
@@ -1541,24 +1502,34 @@ def get_id_to_path(
         client = P115Client(client)
     if id_to_dirnode is None:
         id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
-    error = FileNotFoundError(errno.ENOENT, f"no such path: {path!r}")
     def gen_step():
-        from .iterdir import iterdir
-        nonlocal ensure_file, cid, path
+        nonlocal ensure_file, cid
         if isinstance(path, str):
-            if path.startswith("/"):
-                cid = 0
             if path in (".", "..", "/"):
                 if ensure_file:
-                    raise error
-                return cid
+                    raise IsADirectoryError(errno.EISDIR, path)
+                if path == "/":
+                    return 0
+                elif path == ".":
+                    return cid
+                else:
+                    return get_parent_id(
+                        client, 
+                        cid, 
+                        refresh=refresh, 
+                        id_to_dirnode=id_to_dirnode, 
+                        app=app, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    )
+            if path.startswith("/"):
+                cid = 0
             elif path.startswith("根目录 > "):
                 cid = 0
                 patht = path.split(" > ")[1:]
-            elif is_posixpath:
-                if ensure_file is None and path.endswith("/"):
-                    ensure_file = False
-                patht = [p for p in path.split("/") if p]
+            elif path.startswith("根目录 / ") and path.count(" / ") == path.count("/"):
+                cid = 0
+                patht = path.split(" / ")[1:]
             else:
                 if ensure_file is None and path_is_dir_form(path):
                     ensure_file = False
@@ -1569,14 +1540,13 @@ def get_id_to_path(
                 patht = list(path[1:])
             else:
                 patht = [p for p in path if p]
-            if not patht:
-                return cid
         if not patht:
             if ensure_file:
-                raise error
+                raise IsADirectoryError(errno.EISDIR, path)
             return cid
-        if not dont_use_getid and (not isinstance(client, P115Client) or app == "open"):
-            resp = yield get_info(
+        error = FileNotFoundError(errno.ENOENT, f"no such path: {path!r}")
+        if not isinstance(client, P115Client) or app == "open":
+            attr = yield get_info(
                 client, 
                 ">" + ">".join(patht), 
                 id_to_dirnode=id_to_dirnode, 
@@ -1584,93 +1554,90 @@ def get_id_to_path(
                 async_=async_, 
                 **request_kwargs, 
             )
-            return P115ID(resp["id"], resp, about="path")
+            if ensure_file is None or ensure_file ^ attr["is_dir"]:
+                return P115ID(attr["id"], attr, about="path")
+            raise error
+
+        from .iterdir import iterdir
+
+        def get_dir_id(names, cid, /, *, _getid=client.fs_dir_getid2):
+            resp = yield _getid(
+                {"path": "/".join(names), "parent_id": cid}, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+            check_response(resp)
+            info = resp["data"]
+            if fid := info["file_id"]:
+                return int(fid)
+            return 0
+
+        id_to_dirnode_is_ready = not refresh and id_to_dirnode is not ... and id_to_dirnode
         i = 0
-        start_parent_id = cid
-        if not refresh and id_to_dirnode and id_to_dirnode is not ...:
-            if i := len(patht) - bool(ensure_file):
-                obj = "|" if is_posixpath else "/"
-                for i in range(i):
-                    if obj in patht[i]:
-                        break
-                else:
+        cache_names: list[str] = []
+        for i in range(len(patht) - bool(ensure_file)):
+            name = patht[i]
+            if not cache_names and id_to_dirnode_is_ready:
+                with suppress(KeyError):
+                    cid = cast(MutableMapping, id_to_dirnode)[(name, cid)]
                     i += 1
-            if i:
-                for i in range(i):
-                    needle = (patht[i], cid)
-                    for fid, key in id_to_dirnode.items():
-                        if needle == key:
-                            cid = fid
-                            break
+                    continue
+            if "/" in name:
+                if cache_names:
+                    if cid := (yield from get_dir_id(cache_names, cid)):
+                        cache_names.clear()
                     else:
-                        break
-                else:
-                    i += 1
-        if i == len(patht):
-            return cid
-        if not start_parent_id:
-            stop = 0
-            if j := len(patht) - bool(ensure_file):
-                for stop, part in enumerate(patht[:j]):
-                    if "/" in part:
-                        break
-                else:
-                    stop += 1
-            if not dont_use_getid and isinstance(client, P115Client):
-                while stop > i:
-                    if app in ("", "web", "desktop", "aps"):
-                        fs_dir_getid: Callable = client.fs_dir_getid
-                    else:
-                        fs_dir_getid = partial(client.fs_dir_getid_app, app=app)
-                    dirname = "/".join(patht[:stop])
-                    resp = yield fs_dir_getid(dirname, async_=async_, **request_kwargs)
-                    check_response(resp)
-                    pid = int(resp["id"])
-                    if not pid:
-                        if stop == len(patht) and ensure_file is None:
-                            stop -= 1
-                            continue
                         raise error
-                    cid = pid
-                    i = stop
+                if attr := (yield first_if(
+                    lambda attr, /: attr["name"] == name, 
+                    iterdir(
+                        client, 
+                        cid, 
+                        ensure_file=False, 
+                        app=app, 
+                        id_to_dirnode=id_to_dirnode, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    ), 
+                    default=None, 
+                )):
+                    if len(patht) == i + 1:
+                        return P115ID(attr["id"], attr, about="path")
+                    cid = attr["id"]
+                    i += 1
+                elif ensure_file is None and len(patht) == i + 1:
                     break
+                else:
+                    raise error
+            else:
+                cache_names.append(name)
+        if cache_names:
+            if pid := (yield from get_dir_id(cache_names, cid)):
+                cid = pid
+                i += 1
+            elif ensure_file is False:
+                raise error
+            if ensure_file is None:
+                cache_names = cache_names[:-1]
+                if cache_names and not (cid := (yield from get_dir_id(cache_names, cid))):
+                    raise error
         if i == len(patht):
             return cid
-        for name in patht[i:-1]:
-            if is_posixpath:
-                name = name.replace("/", "|")
-            with with_iter_next(iterdir(
+        name = patht[-1]
+        if attr := (yield first_if(
+            lambda attr, /: attr["name"] == name, 
+            iterdir(
                 client, 
                 cid, 
-                ensure_file=False, 
+                ensure_file=True, 
                 app=app, 
                 id_to_dirnode=id_to_dirnode, 
                 async_=async_, 
                 **request_kwargs, 
-            )) as get_next:
-                found = False
-                while not found:
-                    attr = yield get_next()
-                    found = (attr["name"].replace("/", "|") if is_posixpath else attr["name"]) == name
-                    cid = attr["id"]
-                if not found:
-                    raise error
-        name = patht[-1]
-        if is_posixpath:
-            name = name.replace("/", "|")
-        with with_iter_next(iterdir(
-            client, 
-            cid, 
-            app=app, 
-            id_to_dirnode=id_to_dirnode, 
-            async_=async_, 
-            **request_kwargs, 
-        )) as get_next:
-            while True:
-                attr = yield get_next()
-                if (attr["name"].replace("/", "|") if is_posixpath else attr["name"]) == name:
-                    if ensure_file is None or ensure_file ^ attr["is_dir"]:
-                        return P115ID(attr["id"], attr, about="path",)
+            ), 
+            default=None, 
+        )):
+            return P115ID(attr["id"], attr, about="path")
         raise error
     return run_gen_step(gen_step, async_)
 
@@ -1714,9 +1681,6 @@ def get_id_to_sha1(
 ) -> P115ID | Coroutine[Any, Any, P115ID]:
     """获取 sha1 对应的文件的 id
 
-    .. caution::
-        这个函数并不会检查输入的 ``sha1`` 是否合法
-
     :param client: 115 客户端或 cookies
     :param sha1: 文件的 sha1 哈希值（hex 或 base32 编码）
     :param size: 文件大小
@@ -1728,6 +1692,8 @@ def get_id_to_sha1(
 
     :return: 文件或目录的 id
     """
+    if not is_valid_sha1(sha1):
+        raise ValueError(f"bad sha1: {sha1!r}")
     if len(sha1) == 32:
         sha1 = b32decode(sha1).hex()
     sha1 = sha1.upper()
@@ -1741,22 +1707,23 @@ def get_id_to_sha1(
             attr = normalize_attr(resp["data"])
             return P115ID(attr["id"], attr, about="sha1", sha1=sha1)
         from .iterdir import search_iter
-        with with_iter_next(search_iter(
-            client, 
-            search_value=sha1, 
-            cid=cid, 
-            first_page_size=10, 
-            page_size=1110, 
-            ensure_file=True, 
-            async_=async_, 
-            **request_kwargs, 
-        )) as get_next:
-            while True:
-                attr = yield get_next()
-                if attr["sha1"] == sha1 and (recursive or attr["parent_id"] == cid) and (
-                    size < 0 or attr["size"] == size
-                ):
-                    return P115ID(attr["id"], attr, about="sha1", sha1=sha1)
+        if attr := (yield first_if(
+            lambda attr, /: attr["sha1"] == sha1 and (recursive or attr["parent_id"] == cid) and (
+                size < 0 or attr["size"] == size
+            ), 
+            search_iter(
+                client, 
+                search_value=sha1, 
+                cid=cid, 
+                first_page_size=10, 
+                page_size=1110, 
+                ensure_file=True, 
+                async_=async_, 
+                **request_kwargs, 
+            ), 
+            default=None, 
+        )):
+            return P115ID(attr["id"], attr, about="sha1", sha1=sha1)
         throw(
             errno.ENOENT, 
             {
@@ -1778,6 +1745,8 @@ def get_id_to_name(
     size: int = -1, 
     cid: int | str = 0, 
     ensure_file: None | bool = None, 
+    refresh: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     recursive: bool = True, 
     app: str = "web", 
     *, 
@@ -1792,6 +1761,8 @@ def get_id_to_name(
     size: int = -1, 
     cid: int | str = 0, 
     ensure_file: None | bool = None, 
+    refresh: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     recursive: bool = True, 
     app: str = "web", 
     *, 
@@ -1805,6 +1776,8 @@ def get_id_to_name(
     size: int = -1, 
     cid: int | str = 0, 
     ensure_file: None | bool = None, 
+    refresh: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     recursive: bool = True, 
     app: str = "web", 
     *, 
@@ -1812,9 +1785,6 @@ def get_id_to_name(
     **request_kwargs, 
 ) -> P115ID | Coroutine[Any, Any, P115ID]:
     """获取 name 对应的文件的 id
-
-    .. caution::
-        这个函数并不会检查输入的 ``name`` 是否合法
 
     :param client: 115 客户端或 cookies
     :param name: 文件名
@@ -1826,6 +1796,8 @@ def get_id_to_name(
         - False: 确定是目录
         - None:  不确定
 
+    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 ``id_to_dirnode`` 中获取
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param recursive: 如果为 False，只搜索直属一级，否则搜索目录树
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
@@ -1833,36 +1805,54 @@ def get_id_to_name(
 
     :return: 文件或目录的 id
     """
-    assert name
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     cid = to_id(cid)
     def gen_step():
+        if not name:
+            return cid
+        nonlocal id_to_dirnode
+        if not refresh and not ensure_file and id_to_dirnode is not ...:
+            if id_to_dirnode is None:
+                id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
+            if id_to_dirnode:
+                if recursive:
+                    with suppress(RuntimeError):
+                        for k, v in id_to_dirnode.items():
+                            if isinstance(v, int):
+                                continue
+                            if name == cast(tuple[str, int], v)[0]:
+                                return cast(int, k)
+                else:
+                    with suppress(KeyError):
+                        return id_to_dirnode[(name, cid)]
         from .iterdir import search_iter
         suffix = ""
         if ensure_file:
             suffix = name.rpartition(".")[-1]
             if not suffix.isalnum():
                 suffix = ""
-        with with_iter_next(search_iter(
-            client, 
-            search_value=name, 
-            cid=cid, 
-            first_page_size=10, 
-            page_size=1110, 
-            suffix=suffix, 
-            ensure_file=ensure_file, 
-            async_=async_, 
-            **request_kwargs, 
-        )) as get_next:
-            while True:
-                attr = yield get_next()
-                if attr["name"] == name and (recursive or attr["parent_id"] == cid) and (
-                    not ensure_file or 
-                    size < 0 or 
-                    attr["size"] == size
-                ):
-                    return P115ID(attr["id"], attr, about="name", name=name)
+        if attr := (yield first_if(
+            lambda attr, /: attr["name"] == name and (recursive or attr["parent_id"] == cid) and (
+                not ensure_file or 
+                size < 0 or 
+                attr["size"] == size
+            ), 
+            search_iter(
+                client, 
+                search_value=name, 
+                cid=cid, 
+                first_page_size=10, 
+                page_size=1110, 
+                suffix=suffix, 
+                ensure_file=ensure_file, 
+                app=app, 
+                async_=async_, 
+                **request_kwargs, 
+            ), 
+            default=None, 
+        )):
+            return P115ID(attr["id"], attr, about="name", name=name)
         throw(
             errno.ENOENT, 
             {
@@ -1879,8 +1869,11 @@ def get_id_to_name(
 
 @overload
 def get_parent_id(
-    client: str | PathLike | P115Client, 
+    client: str | PathLike | P115Client | P115OpenClient, 
     id: int | str | Mapping = 0, 
+    ensure_file: None | bool = None, 
+    refresh: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
     *, 
     async_: Literal[False] = False, 
@@ -1889,8 +1882,11 @@ def get_parent_id(
     ...
 @overload
 def get_parent_id(
-    client: str | PathLike | P115Client, 
+    client: str | PathLike | P115Client | P115OpenClient, 
     id: int | str | Mapping = 0, 
+    ensure_file: None | bool = None, 
+    refresh: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
     *, 
     async_: Literal[True], 
@@ -1898,8 +1894,11 @@ def get_parent_id(
 ) -> Coroutine[Any, Any, int]:
     ...
 def get_parent_id(
-    client: str | PathLike | P115Client, 
+    client: str | PathLike | P115Client | P115OpenClient, 
     id: int | str | Mapping = 0, 
+    ensure_file: None | bool = None, 
+    refresh: bool = False, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     app: str = "web", 
     *, 
     async_: Literal[False, True] = False, 
@@ -1909,6 +1908,14 @@ def get_parent_id(
 
     :param client: 115 客户端或 cookies
     :param id: 文件或目录的 id 或 pickcode
+    :param ensure_file: 是否确保为文件
+
+        - True:  确定是文件
+        - False: 确定是目录
+        - None:  不确定
+
+    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 ``id_to_dirnode`` 中获取
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -1918,38 +1925,29 @@ def get_parent_id(
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     def gen_step():
+        nonlocal id, id_to_dirnode
         if isinstance(id, Mapping) and "parent_id" in id:
             return id["parent_id"]
-        pickcode = _get_pickcode(client, id)
-        if not pickcode:
+        id = _get_id(id)
+        if id <= 0:
             return 0
-        if app in ("", "web", "desktop", "aps"):
-            resp = yield client.fs_supervision(
-                pickcode, 
-                async_=async_, 
-                **request_kwargs, 
-            )
-            if resp["state"] and not resp["data"]["file_name"]:
-                throw(errno.ENOENT, id)
-        elif app == "document":
-            resp = yield client.fs_document(
-                pickcode, 
-                async_=async_, 
-                **request_kwargs, 
-            )
-            if (data := resp.get("data")) and data.get("file_name"):
-                resp["state"] = True
-        else:
-            resp = yield client.fs_supervision_app(
-                pickcode, 
-                app=app, 
-                async_=async_, 
-                **request_kwargs, 
-            )
-            if not resp["state"] and resp.get("msg") == "必传参数少了":
-                throw(errno.ENOENT, id)
-        check_response(resp)
-        return int(resp["data"]["parent_id"])
+        if not refresh and not ensure_file and id_to_dirnode is not ...:
+            if id_to_dirnode is None:
+                id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
+            if id_to_dirnode:
+                with suppress(KeyError): 
+                    return IdToDirnodeProxy(id_to_dirnode).get_parent_id(id)
+        ancestors = yield get_ancestors(
+            client, 
+            id, 
+            id_to_dirnode=id_to_dirnode, 
+            ensure_file=ensure_file, 
+            refresh=refresh, 
+            app=app, 
+            async_=async_, 
+            **request_kwargs, 
+        )
+        return ancestors[-1]["parent_id"]
     return run_gen_step(gen_step, async_)
 
 
@@ -1960,7 +1958,7 @@ def share_get_attr(
     receive_code: str = "", 
     id: int = 0, 
     ensure_parent_id: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -1973,7 +1971,7 @@ def share_get_attr(
     receive_code: str = "", 
     id: int = 0, 
     ensure_parent_id: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -1985,7 +1983,7 @@ def share_get_attr(
     receive_code: str = "", 
     id: int = 0, 
     ensure_parent_id: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -2013,7 +2011,7 @@ def share_get_attr(
     def gen_step():
         if id <= 0:
             return {"is_dir": True, "id": 0, "name": "", "parent_id": 0}
-        if id_to_dirnode is not ... and id_to_dirnode and (ans := id_to_dirnode.get(id)):
+        if id_to_dirnode is not ... and id_to_dirnode and (ans := cast(tuple[str, int] | None, id_to_dirnode.get(id))):
             return {"is_dir": True, "id": id, "name": ans[0], "parent_id": ans[1]}
         payload["file_id"] = id
         resp = yield client.share_download_url_app(payload, async_=async_, **request_kwargs)
@@ -2033,7 +2031,7 @@ def share_get_attr(
         if not is_dir:
             attr["url"] = info["url"]["url"]
         if ensure_parent_id:
-            if id_to_dirnode is not ... and id_to_dirnode and (ans := id_to_dirnode.get(attr["id"])):
+            if id_to_dirnode is not ... and id_to_dirnode and (ans := cast(tuple[str, int] | None, id_to_dirnode.get(attr["id"]))):
                 attr["parent_id"] = ans[1]
             else:
                 from .iterdir import share_search_iter
@@ -2057,11 +2055,13 @@ def share_get_attr(
                     while True:
                         attr_full = yield get_next()
                         if is_dir and id_to_dirnode is not ...:
-                            id_to_dirnode[attr_full["id"]] = (attr_full["name"], attr_full["parent_id"])
+                            id_to_dirnode_set(id_to_dirnode, attr_full["id"], (attr_full["name"], attr_full["parent_id"]))
                         if attr_full["id"] == attr["id"]:
                             attr_full.pop("name_show", None)
                             attr.update(attr_full)
                             break
+                    else:
+                        warn(f"can't get parent_id for {attr!r}", category=P115Warning)
         return attr
     return run_gen_step(gen_step, async_)
 
@@ -2072,7 +2072,7 @@ def share_get_ancestors(
     share_code: str, 
     receive_code: str = "", 
     id: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -2084,7 +2084,7 @@ def share_get_ancestors(
     share_code: str, 
     receive_code: str = "", 
     id: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -2095,7 +2095,7 @@ def share_get_ancestors(
     share_code: str, 
     receive_code: str = "", 
     id: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -2151,7 +2151,7 @@ def share_get_path(
     receive_code: str = "", 
     id: int = 0, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -2164,7 +2164,7 @@ def share_get_path(
     receive_code: str = "", 
     id: int = 0, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -2176,7 +2176,7 @@ def share_get_path(
     receive_code: str = "", 
     id: int = 0, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -2191,7 +2191,7 @@ def share_get_path(
 
         - 如果为 None，则不处理；否则，这个函数用来对文件名中某些符号进行转义，例如 "/" 等
         - 如果为 True，则使用 `posixpatht.escape`，会对文件名中 "/"，或单独出现的 "." 和 ".." 用 "\\" 进行转义
-        - 如果为 False，则使用 `posix_escape_name` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
+        - 如果为 False，则使用 ``posix_escape_name`` 函数对名字进行转义，会把文件名中的 "/" 转换为 "|"
         - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
@@ -2242,9 +2242,7 @@ def share_get_id(
     size: int = -1, 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False,
-    refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -2262,9 +2260,7 @@ def share_get_id(
     size: int = -1, 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False,
-    refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -2281,9 +2277,7 @@ def share_get_id(
     size: int = -1, 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False,
-    refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -2308,28 +2302,25 @@ def share_get_id(
         - False: 必须是目录
         - None: 可以是目录或文件
 
-    :param is_posixpath: 使用 posixpath，会把 "/" 转换为 "|"，因此解析的时候，会对 "|" 进行特别处理
-    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 `id_to_dirnode` 中获取
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
 
     :return: 文件或目录的 id
     """
-    if id != -1:
-        if isinstance(id, int):
-            if id > 0 or not ensure_file:
-                return id
-        elif isinstance(id, (str, Sequence)):
-            value = id
-        else:
-            attr = id
-            if "id" in attr:
-                return attr["id"]
-            if "path" in attr:
-                path = attr["path"]
-            if "size" in attr:
-                size = attr["size"]
+    if isinstance(id, int):
+        if id >= 0:
+            return id
+    elif isinstance(id, (str, Sequence)):
+        value = id
+    else:
+        attr = id
+        if "id" in attr:
+            return attr["id"]
+        if "path" in attr:
+            path = attr["path"]
+        if "size" in attr:
+            size = attr["size"]
     if isinstance(value, Mapping) and not (name or path):
         attr = value
         if "id" in attr:
@@ -2347,6 +2338,7 @@ def share_get_id(
             size=size, 
             cid=cid, 
             ensure_file=ensure_file, 
+            id_to_dirnode=id_to_dirnode, 
             async_=async_, 
             **request_kwargs, 
         )
@@ -2358,8 +2350,6 @@ def share_get_id(
             receive_code=receive_code, 
             cid=cid, 
             ensure_file=ensure_file, 
-            is_posixpath=is_posixpath, 
-            refresh=refresh, 
             id_to_dirnode=id_to_dirnode, 
             async_=async_, 
             **request_kwargs, 
@@ -2381,6 +2371,7 @@ def share_get_id(
                     size=size, 
                     cid=cid, 
                     ensure_file=ensure_file, 
+                    id_to_dirnode=id_to_dirnode, 
                     async_=async_, 
                     **request_kwargs, 
                 )
@@ -2392,8 +2383,6 @@ def share_get_id(
             receive_code=receive_code, 
             cid=cid, 
             ensure_file=ensure_file, 
-            is_posixpath=is_posixpath, 
-            refresh=refresh, 
             id_to_dirnode=id_to_dirnode, 
             async_=async_, 
             **request_kwargs, 
@@ -2408,9 +2397,7 @@ def share_get_id_to_path(
     path: str | Sequence[str] = "", 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False, 
-    refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -2424,9 +2411,7 @@ def share_get_id_to_path(
     path: str | Sequence[str] = "", 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False, 
-    refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -2439,9 +2424,7 @@ def share_get_id_to_path(
     path: str | Sequence[str] = "", 
     cid: int = 0, 
     ensure_file: None | bool = None, 
-    is_posixpath: bool = False, 
-    refresh: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -2459,8 +2442,6 @@ def share_get_id_to_path(
         - False: 必须是目录
         - None: 可以是目录或文件
 
-    :param is_posixpath: 使用 posixpath，会把 "/" 转换为 "|"，因此解析的时候，会对 "|" 进行特别处理
-    :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 `id_to_dirnode` 中获取
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -2470,29 +2451,37 @@ def share_get_id_to_path(
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     def gen_step():
-        from .iterdir import share_iterdir
         nonlocal ensure_file, cid, id_to_dirnode
         payload = cast(dict, share_extract_payload(share_code))
         if receive_code:
             payload["receive_code"] = receive_code
         if id_to_dirnode is None:
             id_to_dirnode = ID_TO_DIRNODE_CACHE[payload["share_code"]]
-        request_kwargs.update(payload)
-        error = FileNotFoundError(errno.ENOENT, f"no such path: {path!r}")
         if isinstance(path, str):
-            if path.startswith("/"):
-                cid = 0
             if path in (".", "..", "/"):
                 if ensure_file:
-                    raise error
-                return cid
+                    raise IsADirectoryError(errno.EISDIR, path)
+                if path == "/":
+                    return 0
+                elif path == ".":
+                    return cid
+                else:
+                    return share_get_parent_id(
+                        client, 
+                        **payload, 
+                        id=cid, 
+                        id_to_dirnode=id_to_dirnode, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    )
+            if path.startswith("/"):
+                cid = 0
             elif path.startswith("根目录 > "):
                 cid = 0
                 patht = path.split(" > ")[1:]
-            elif is_posixpath:
-                if ensure_file is None and path.endswith("/"):
-                    ensure_file = False
-                patht = [p for p in path.split("/") if p]
+            elif path.startswith("根目录 / ") and path.count(" / ") == path.count("/"):
+                cid = 0
+                patht = path.split(" / ")[1:]
             else:
                 if ensure_file is None and path_is_dir_form(path):
                     ensure_file = False
@@ -2503,66 +2492,61 @@ def share_get_id_to_path(
                 patht = list(path[1:])
             else:
                 patht = [p for p in path if p]
-            if not patht:
-                return cid
         if not patht:
             if ensure_file:
-                raise error
+                raise IsADirectoryError(errno.EISDIR, path)
             return cid
+
+        from .iterdir import share_iterdir
+
+        error = FileNotFoundError(errno.ENOENT, f"no such path: {path!r}")
+        id_to_dirnode_is_ready = id_to_dirnode is not ... and id_to_dirnode
         i = 0
-        if not refresh and id_to_dirnode and id_to_dirnode is not ...:
-            if i := len(patht) - bool(ensure_file):
-                obj = "|" if is_posixpath else "/"
-                for i in range(i):
-                    if obj in patht[i]:
-                        break
-                else:
+        for i in range(len(patht) - bool(ensure_file)):
+            name = patht[i]
+            if id_to_dirnode_is_ready:
+                with suppress(KeyError):
+                    cid = cast(MutableMapping, id_to_dirnode)[(name, cid)]
                     i += 1
-            if i:
-                for i in range(i):
-                    needle = (patht[i], cid)
-                    for fid, key in id_to_dirnode.items():
-                        if needle == key:
-                            cid = fid
-                            break
-                    else:
-                        break
-                else:
-                    i += 1
+                    continue
+            if attr := (yield first_if(
+                lambda attr, /: attr["name"] == name, 
+                share_iterdir(
+                    client, 
+                    **payload, 
+                    cid=cid, 
+                    ensure_file=False, 
+                    id_to_dirnode=id_to_dirnode, 
+                    async_=async_, 
+                    **request_kwargs, 
+                ), 
+                default=None, 
+            )):
+                if len(patht) == i + 1:
+                    return P115ID(attr["id"], attr, about="path")
+                cid = attr["id"]
+                i += 1
+            elif ensure_file is None and len(patht) == i + 1:
+                break
+            else:
+                raise error
         if i == len(patht):
             return cid
-        for name in patht[i:-1]:
-            if is_posixpath:
-                name = name.replace("/", "|")
-            with with_iter_next(share_iterdir(
+        name = patht[-1]
+        if attr := (yield first_if(
+            lambda attr, /: attr["name"] == name, 
+            share_iterdir(
                 client, 
+                **payload, 
                 cid=cid, 
+                ensure_file=True, 
                 id_to_dirnode=id_to_dirnode, 
                 async_=async_, 
                 **request_kwargs, 
-            )) as get_next:
-                found = False
-                while not found:
-                    attr = yield get_next()
-                    found = attr["is_dir"] and (attr["name"].replace("/", "|") if is_posixpath else attr["name"]) == name
-                    cid = attr["id"]
-            if not found:
-                raise error
-        name = patht[-1]
-        if is_posixpath:
-            name = name.replace("/", "|")
-        with with_iter_next(share_iterdir(
-            client, 
-            cid=cid, 
-            id_to_dirnode=id_to_dirnode, 
-            async_=async_, 
-            **request_kwargs, 
-        )) as get_next:
-            while True:
-                attr = yield get_next()
-                if (attr["name"].replace("/", "|") if is_posixpath else attr["name"]) == name:
-                    if ensure_file is None or ensure_file ^ attr["is_dir"]:
-                        return P115ID(attr["id"], attr, about="path")
+            ), 
+            default=None, 
+        )):
+            return P115ID(attr["id"], attr, about="path")
         raise error
     return run_gen_step(gen_step, async_)
 
@@ -2576,6 +2560,8 @@ def share_get_id_to_name(
     size: int = -1, 
     cid: int = 0, 
     ensure_file: None | bool = None, 
+    recursive: bool = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -2590,6 +2576,8 @@ def share_get_id_to_name(
     size: int = -1, 
     cid: int = 0, 
     ensure_file: None | bool = None, 
+    recursive: bool = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -2603,6 +2591,8 @@ def share_get_id_to_name(
     size: int = -1, 
     cid: int = 0, 
     ensure_file: None | bool = None, 
+    recursive: bool = True, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -2624,6 +2614,8 @@ def share_get_id_to_name(
         - False: 确定是目录
         - None:  不确定
 
+    :param recursive: 如果为 False，只搜索直属一级，否则搜索目录树
+    :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -2635,34 +2627,54 @@ def share_get_id_to_name(
         client = P115Client(client)
     def gen_step():
         if not name:
-            return 0
+            return cid
+        nonlocal id_to_dirnode
+        payload = cast(dict, share_extract_payload(share_code))
+        if receive_code:
+            payload["receive_code"] = receive_code
+        if not ensure_file and id_to_dirnode is not ...:
+            if id_to_dirnode is None:
+                id_to_dirnode = ID_TO_DIRNODE_CACHE[payload["share_code"]]
+            if id_to_dirnode:
+                if recursive:
+                    with suppress(RuntimeError):
+                        for k, v in id_to_dirnode.items():
+                            if isinstance(v, int):
+                                continue
+                            if name == cast(tuple[str, int], v)[0]:
+                                return cast(int, k)
+                else:
+                    with suppress(KeyError):
+                        return id_to_dirnode[(name, cid)]
+
         from .iterdir import share_search_iter
+
         suffix = ""
         if ensure_file:
             suffix = name.rpartition(".")[-1]
             if not suffix.isalnum():
                 suffix = ""
-        with with_iter_next(share_search_iter(
-            client, 
-            share_code, 
-            receive_code, 
-            search_value=name, 
-            cid=cid, 
-            ensure_file=ensure_file, 
-            suffix=suffix, 
-            first_page_size=10, 
-            page_size=1110, 
-            async_=async_, 
-            **request_kwargs, 
-        )) as get_next:
-            while True:
-                attr = yield get_next()
-                if attr["name"] == name and (
-                    not ensure_file or 
-                    size < 0 or 
-                    attr["size"] == size
-                ):
-                    return P115ID(attr["id"], attr, about="name", name=name)
+        if attr := (yield first_if(
+            lambda attr, /: attr["name"] == name and (
+                not ensure_file or 
+                size < 0 or 
+                attr["size"] == size
+            ), 
+            share_search_iter(
+                client, 
+                **payload, 
+                search_value=name, 
+                cid=cid, 
+                ensure_file=ensure_file, 
+                suffix=suffix, 
+                first_page_size=10, 
+                page_size=1110, 
+                async_=async_, 
+                **request_kwargs, 
+            ), 
+            default=None, 
+        )):
+            return P115ID(attr["id"], attr, about="name", name=name)
         throw(
             errno.ENOENT, 
             {
@@ -2683,7 +2695,7 @@ def share_get_parent_id(
     share_code: str, 
     receive_code: str = "", 
     id: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -2695,7 +2707,7 @@ def share_get_parent_id(
     share_code: str, 
     receive_code: str = "", 
     id: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -2706,7 +2718,7 @@ def share_get_parent_id(
     share_code: str, 
     receive_code: str = "", 
     id: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -2886,7 +2898,7 @@ def get_dir_count(
     client: str | PathLike | P115Client, 
     cid: int | str = 0, 
     app: str = "android", 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -2897,7 +2909,7 @@ def get_dir_count(
     client: str | PathLike | P115Client, 
     cid: int | str = 0, 
     app: str = "android", 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -2907,7 +2919,7 @@ def get_dir_count(
     client: str | PathLike | P115Client, 
     cid: int | str = 0, 
     app: str = "android", 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -2952,70 +2964,6 @@ def get_dir_count(
             app=app, 
             **request_kwargs, 
         ))
-
-
-@overload
-def dir_getid(
-    client: str | PathLike | P115Client, 
-    path: str, 
-    app: str = "web", 
-    *, 
-    async_: Literal[False] = False, 
-    **request_kwargs, 
-) -> int:
-    ...
-@overload
-def dir_getid(
-    client: str | PathLike | P115Client, 
-    path: str, 
-    app: str = "web", 
-    *, 
-    async_: Literal[True], 
-    **request_kwargs, 
-) -> Coroutine[Any, Any, int]:
-    ...
-def dir_getid(
-    client: str | PathLike | P115Client, 
-    path: str, 
-    app: str = "web", 
-    *, 
-    async_: Literal[False, True] = False, 
-    **request_kwargs, 
-) -> int | Coroutine[Any, Any, int]:
-    """使用路径来查询目录的 id
-
-    :param client: 115 客户端或 cookies
-    :param path: 路径
-    :param app: 使用指定 app（设备）的接口
-    :param async_: 是否异步
-    :param request_kwargs: 其它请求参数
-
-    :return: 目录的 id
-    """
-    if isinstance(client, (str, PathLike)):
-        client = P115Client(client)
-    path = path.strip("/")
-    def gen_step():
-        if not path:
-            return 0
-        if app in ("", "web", "desktop", "aps"):
-            request_kwargs.setdefault("base_url", _get_webapi_origin_fs_dir_getid)
-            resp = yield client.fs_dir_getid(path, async_=async_, **request_kwargs)
-        elif app in ("web2", "desktop2", "aps2"):
-            request_kwargs.setdefault("base_url", _get_webapi_origin_fs_dir_getid2)
-            resp = yield client.fs_dir_getid2(path, async_=async_, **request_kwargs)
-        else:
-            request_kwargs["app"] = app
-            resp = yield client.fs_dir_getid_app(path, async_=async_, **request_kwargs)
-        check_response(resp)
-        if "id" in resp:
-            fid = resp["id"]
-        else:
-            fid = resp["data"]["file_id"]
-        if fid:
-            return int(fid)
-        throw(errno.ENOENT, "/" + path)
-    return run_gen_step(gen_step, async_)
 
 
 @overload

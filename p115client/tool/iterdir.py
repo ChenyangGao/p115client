@@ -2,8 +2,8 @@
 # encoding: utf-8
 
 __all__ = [
-    "get_id_to_dirnode", "ensure_path", "iterdir", "iterdir_skim", "iter_dirs", 
-    "iter_files", "iter_files_skim", "traverse_tree", "traverse_tree_dfs", 
+    "ensure_path", "iterdir", "iterdir_skim", "iter_dirs", "iter_files", 
+    "iter_files_skim", "traverse_tree", "traverse_tree_dfs", 
     "traverse_tree_line", "traverse_walk", "search_iter", "share_iterdir", 
     "share_iter_files", "share_traverse_tree_dfs", "share_traverse_tree_line", 
     "share_search_iter", "extract_iterdir", "extract_iter_files", 
@@ -43,34 +43,16 @@ from iter_collect import iter_keyed_dups, SupportsLT
 from ..client import check_response, P115Client, P115OpenClient
 from ..const import ID_TO_DIRNODE_CACHE
 from ..exception import throw, P115FileNotFoundError
-from ..type import DirNode
-from ..util import posix_escape_name, share_extract_payload, _colored_name
+from ..util import (
+    posix_escape_name, share_extract_payload, id_to_dirnode_set, _colored_name, 
+)
 
 from .attr import normalize_attr, _get_id, update_resp_ancestors, overview_attr
 from .iter_nodes import iter_fs_nodes
 
 
-def get_id_to_dirnode(
-    key: int | str | PathLike | P115Client | P115OpenClient, 
-    /, 
-) -> MutableMapping[int, tuple[str, int] | DirNode]:
-    """用指定 key 查询缓存 ``p115client.const.ID_TO_DIRNODE_CACHE``
-
-    :param key: （分享链接的）分享码 或者 用户 id（或者 115 客户端或 cookies，然后间接获取用户 id)
-
-    :return: 迭代器，产生文件或目录的 id 到对应的 ``(name, parent_id)`` 元组
-    """
-    if not isinstance(key, str) or "UID=" in key:
-        if isinstance(key, (str, PathLike)):
-            key = P115Client(key)
-        if isinstance(key, (P115Client, P115OpenClient)):
-            key = key.user_id
-    key = cast(int | str, key)
-    return ID_TO_DIRNODE_CACHE[key]
-
-
 def make_path_binder(
-    id_to_dirnode: Mapping[int, tuple[str, int]], 
+    id_to_dirnode: Mapping[int | tuple[str, int], tuple[str, int] | int], 
     with_ancestors: bool = False, 
     with_path: bool = True, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -92,7 +74,7 @@ def make_path_binder(
             return id_to_ancestors[0]
         is_dir = True
         if not attr:
-            name, pid = id_to_dirnode[id]
+            name, pid = cast(tuple[str, int], id_to_dirnode[id])
         elif isinstance(attr, Mapping):
             pid = attr["parent_id"]
             name = attr["name"]
@@ -114,7 +96,7 @@ def make_path_binder(
             return id_to_path[0]
         is_dir = True
         if not attr:
-            name, pid = id_to_dirnode[id]
+            name, pid = cast(tuple[str, int], id_to_dirnode[id])
         elif isinstance(attr, Mapping):
             pid = attr["parent_id"]
             name = attr["name"]
@@ -204,7 +186,7 @@ def ensure_path[D: dict](
     with_ancestors: bool = False, 
     with_path: bool = True, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     path_already: bool = False, 
     app: str = "web", 
     *, 
@@ -220,7 +202,7 @@ def ensure_path[D: dict](
     with_ancestors: bool = False, 
     with_path: bool = True, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     path_already: bool = False, 
     app: str = "web", 
     *, 
@@ -235,7 +217,7 @@ def ensure_path[D: dict](
     with_ancestors: bool = False, 
     with_path: bool = True, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     path_already: bool = False, 
     app: str = "web", 
     *, 
@@ -295,7 +277,7 @@ def ensure_path[D: dict](
                             if pid in ok_ids:
                                 ok_ids_update(ls_pid)
                                 break
-                            pid = id_to_dirnode[pid][1]
+                            pid = cast(tuple[str, int], id_to_dirnode[pid])[1]
                             ls_pid.append(pid)
                         else:
                             if pid:
@@ -325,7 +307,7 @@ def ensure_path[D: dict](
             if attrs:
                 for attr in attrs:
                     if attr["is_dir"]:
-                        id_to_dirnode[attr["id"]] = (attr["name"], attr["parent_id"])
+                        id_to_dirnode_set(id_to_dirnode, attr["id"], (attr["name"], attr["parent_id"]))
                 pids = {a["parent_id"] for a in attrs}
                 if len(pids) > 3:
                     from .iter_nodes import iter_nodes_and_ancestors
@@ -432,7 +414,7 @@ def iterdir(
     label_id: int = 0, 
     payload: dict = {}, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
     raise_for_changed_count: bool = False, 
     ensure_file: None | bool = None, 
@@ -466,7 +448,7 @@ def iterdir(
     label_id: int = 0, 
     payload: dict = {}, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
     raise_for_changed_count: bool = False, 
     ensure_file: None | bool = None, 
@@ -499,7 +481,7 @@ def iterdir(
     label_id: int = 0, 
     payload: dict = {}, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
     raise_for_changed_count: bool = False, 
     ensure_file: None | bool = None, 
@@ -619,7 +601,7 @@ def iterdir_skim(
     cid: int | str | Mapping = 0, 
     page_size: int = 10_000, 
     user_id: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     cooldown: float = 0, 
     *, 
     async_: Literal[False] = False, 
@@ -632,7 +614,7 @@ def iterdir_skim(
     cid: int | str | Mapping = 0, 
     page_size: int = 10_000, 
     user_id: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     cooldown: float = 0, 
     *, 
     async_: Literal[True], 
@@ -644,7 +626,7 @@ def iterdir_skim(
     cid: int | str | Mapping = 0, 
     page_size: int = 10_000, 
     user_id: int = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     cooldown: float = 0, 
     *, 
     async_: Literal[False, True] = False, 
@@ -681,7 +663,7 @@ def iterdir_skim(
             pid = int(info["pid"])
             name = info["name"]
             if id_to_dirnode is not ...:
-                id_to_dirnode[cid] = (name, pid)
+                id_to_dirnode_set(id_to_dirnode, cid, (name, pid))
             return {
                 "is_dir": True, 
                 "id": cid, 
@@ -719,7 +701,7 @@ def iter_dirs(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = 0, 
@@ -736,7 +718,7 @@ def iter_dirs(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = 0, 
@@ -752,7 +734,7 @@ def iter_dirs(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = 0, 
@@ -843,7 +825,7 @@ def iter_files(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     path_already: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
     raise_for_changed_count: bool = False, 
     cooldown: None | float = None, 
@@ -872,7 +854,7 @@ def iter_files(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     path_already: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
     raise_for_changed_count: bool = False, 
     cooldown: None | float = None, 
@@ -900,7 +882,7 @@ def iter_files(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     path_already: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
     raise_for_changed_count: bool = False, 
     cooldown: None | float = None, 
@@ -1026,7 +1008,7 @@ def iter_files_skim(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     path_already: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
@@ -1045,7 +1027,7 @@ def iter_files_skim(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     path_already: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
@@ -1063,7 +1045,7 @@ def iter_files_skim(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     path_already: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
@@ -1135,7 +1117,7 @@ def traverse_tree(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
@@ -1153,7 +1135,7 @@ def traverse_tree(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
@@ -1170,7 +1152,7 @@ def traverse_tree(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
@@ -1282,7 +1264,7 @@ def traverse_tree_dfs(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1300,7 +1282,7 @@ def traverse_tree_dfs(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1317,7 +1299,7 @@ def traverse_tree_dfs(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1550,7 +1532,7 @@ def traverse_tree_line(
     full_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     colored: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1567,7 +1549,7 @@ def traverse_tree_line(
     full_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     colored: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1583,7 +1565,7 @@ def traverse_tree_line(
     full_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     colored: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1676,7 +1658,7 @@ def traverse_walk(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1693,7 +1675,7 @@ def traverse_walk(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1709,7 +1691,7 @@ def traverse_walk(
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -2056,7 +2038,7 @@ def share_iterdir(
     order: str = "", 
     asc: Literal[0, 1] = 1, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -2079,7 +2061,7 @@ def share_iterdir(
     order: str = "", 
     asc: Literal[0, 1] = 1, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -2101,7 +2083,7 @@ def share_iterdir(
     order: str = "", 
     asc: Literal[0, 1] = 1, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     with_ancestors: bool = False, 
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -2238,7 +2220,7 @@ def share_iterdir(
                 if id_to_dirnode is not ...:
                     oattr = overview_attr(attr)
                     if oattr.is_dir:
-                        id_to_dirnode[oattr.id] = (oattr.name, oattr.parent_id)
+                        id_to_dirnode_set(id_to_dirnode, oattr.id, (oattr.name, oattr.parent_id))
                 if normalize_attr is not None:
                     attr = normalize_attr(attr)
                 if ensure_file is None or ensure_file ^ attr["is_dir"]:
@@ -2267,7 +2249,7 @@ def share_iter_files(
     share_code: str, 
     receive_code: str = "", 
     cid: int | Mapping = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     escape: None | Callable[[str], str] = None, 
     with_root: bool = True, 
     with_path: bool = False, 
@@ -2284,7 +2266,7 @@ def share_iter_files(
     share_code: str, 
     receive_code: str = "", 
     cid: int | Mapping = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     escape: None | Callable[[str], str] = None, 
     with_root: bool = True, 
     with_path: bool = False, 
@@ -2300,7 +2282,7 @@ def share_iter_files(
     share_code: str, 
     receive_code: str = "", 
     cid: int | Mapping = 0, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     escape: None | Callable[[str], str] = None, 
     with_root: bool = True, 
     with_path: bool = False, 
@@ -2477,7 +2459,7 @@ def share_traverse_tree_dfs(
     cid: int = 0, 
     full_path: bool = False, 
     escape: None | Callable[[str], str] = None, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     app: str = "android", 
     *, 
@@ -2493,7 +2475,7 @@ def share_traverse_tree_dfs(
     cid: int = 0, 
     full_path: bool = False, 
     escape: None | Callable[[str], str] = None, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     app: str = "android", 
     *, 
@@ -2508,7 +2490,7 @@ def share_traverse_tree_dfs(
     cid: int = 0, 
     full_path: bool = False, 
     escape: None | Callable[[str], str] = None, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     app: str = "android", 
     *, 
@@ -2594,7 +2576,7 @@ def share_traverse_tree_line(
     full_path: bool = False, 
     escape: None | Callable[[str], str] = None, 
     colored: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     app: str = "android", 
     *, 
@@ -2612,7 +2594,7 @@ def share_traverse_tree_line(
     full_path: bool = False, 
     escape: None | Callable[[str], str] = None, 
     colored: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     app: str = "android", 
     *, 
@@ -2629,7 +2611,7 @@ def share_traverse_tree_line(
     full_path: bool = False, 
     escape: None | Callable[[str], str] = None, 
     colored: bool = False, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = ..., 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     cooldown: float = 0, 
     app: str = "android", 
     *, 
@@ -3269,7 +3251,7 @@ def iter_keyed_dupfiles[K](
     cid: int | str | Mapping = 0, 
     key: Callable[[dict], K] = itemgetter("sha1", "size"), 
     keep_first: None | bool | Callable[[dict], SupportsLT] = None, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     max_workers: None | int = None, 
     is_skim: bool = True, 
     with_path: bool = False, 
@@ -3285,7 +3267,7 @@ def iter_keyed_dupfiles[K](
     cid: int | str | Mapping = 0, 
     key: Callable[[dict], K] = itemgetter("sha1", "size"), 
     keep_first: None | bool | Callable[[dict], SupportsLT] = None, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     max_workers: None | int = None, 
     is_skim: bool = True, 
     with_path: bool = False, 
@@ -3300,7 +3282,7 @@ def iter_keyed_dupfiles[K](
     cid: int | str | Mapping = 0, 
     key: Callable[[dict], K] = itemgetter("sha1", "size"), 
     keep_first: None | bool | Callable[[dict], SupportsLT] = None, 
-    id_to_dirnode: None | EllipsisType | MutableMapping[int, tuple[str, int]] = None, 
+    id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     max_workers: None | int = None, 
     is_skim: bool = True, 
     with_path: bool = False, 
