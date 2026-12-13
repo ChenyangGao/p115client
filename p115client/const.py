@@ -139,9 +139,11 @@ SUFFIX_TO_TYPE: Final[dict[str, int]] = {
     ".pdf": 1, 
     ".pot": 1, 
     ".pps": 1, 
+    ".ppsx": 1, 
     ".ppt": 1, 
     ".pptm": 1, 
     ".pptx": 1, 
+    ".reg": 1, 
     ".rtf": 1, 
     ".sami": 1, 
     ".smi": 1, 
@@ -161,6 +163,7 @@ SUFFIX_TO_TYPE: Final[dict[str, int]] = {
     ".xltm": 1, 
     ".xltx": 1, 
     ".xml": 1, 
+    ".umd": 1, 
     ".vtt": 1, # subtitle
     ".avif": 2, 
     ".bmp": 2, 
@@ -287,7 +290,7 @@ TYPE_TO_SUFFIXES: Final[dict[int, tuple[str, ...]]] = {
 #     print(i, sorted(resp["data"]))
 # client.fs_delete(pid)
 ACTUAL_TYPE_TO_SUFFIXES = {
-    1: (".chm", ".doc", ".docx", ".dps", ".dwg", ".et", ".htm", ".html", ".idx", ".jar", ".lrc", ".mdb", ".mdf", ".odp", ".ods", ".odt", ".pdf", ".pot", ".pps", ".ppt", ".pptx", ".rtf", ".sub", ".txt", ".wps", ".wri", ".xlam", ".xls", ".xlsb", ".xlsx", ".xltm", ".xltx"), 
+    1: (".chm", ".doc", ".docx", ".dps", ".dwg", ".et", ".htm", ".html", ".idx", ".jar", ".lrc", ".mdb", ".mdf", ".odp", ".ods", ".odt", ".pdf", ".pot", ".pps", ".ppsx", ".ppt", ".pptx", ".reg", ".rtf", ".sub", ".txt", ".wps", ".wri", ".xlam", ".xls", ".xlsb", ".xlsx", ".xltm", ".xltx", ".umd"), 
     2: (".bmp", ".dng", ".gif", ".jpeg", ".jpg", ".png", ".raw", ".svg", ".tif", ".tiff", ".webp"), 
     3: (".aac", ".ac3", ".aiff", ".amr", ".ape", ".au", ".dsf", ".dts", ".flac", ".m4a", ".mid", ".midi", ".mp3", ".ogg", ".opus", ".ra", ".wav", ".wma", ".wv"), 
     4: (".3gp", ".asf", ".avi", ".dat", ".divx", ".f4v", ".flv", ".iso", ".m2ts", ".m4v", ".mkv", ".mov", ".mp4", ".mpe", ".mpeg", ".mpg", ".mts", ".ram", ".rm", ".rmvb", ".ts", ".vob", ".webm", ".wmv"), 

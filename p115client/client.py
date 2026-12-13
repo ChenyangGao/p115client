@@ -3875,6 +3875,60 @@ class P115OpenClient(ClientRequestMixin):
         return self.fs_update_open(payload, async_=async_, **request_kwargs)
 
     @overload
+    def fs_update(
+        self, 
+        payload: dict, 
+        /, 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[False] = False, 
+        **request_kwargs, 
+    ) -> dict:
+        ...
+    @overload
+    def fs_update(
+        self, 
+        payload: dict, 
+        /, 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[True], 
+        **request_kwargs, 
+    ) -> Coroutine[Any, Any, dict]:
+        ...
+    def fs_update(
+        self, 
+        payload: dict, 
+        /, 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[False, True] = False, 
+        **request_kwargs, 
+    ) -> dict | Coroutine[Any, Any, dict]:
+        """设置文件或目录（备注、标签、封面等）
+
+        POST https://proapi.115.com/open/ufile/update
+
+        .. hint::
+            即使文件已经被删除，也可以操作成功
+
+        .. admonition:: Reference
+
+            https://www.yuque.com/115yun/open/gyrpw5a0zc4sengm
+
+        :payload:
+            - file_id: int | str    💡 只能传入 1 个
+            - file_id[0]: int | str 💡 如果有多个，则按顺序给出
+            - file_id[1]: int | str
+            - ...
+            - file_name: str = <default> 💡 文件名
+            - star: 0 | 1 = <default> 💡 是否星标：0:取消星标 1:设置星标
+            - ...
+        """
+        api = complete_url("/open/ufile/update", base_url)
+        return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
+
+    @overload
     def fs_video(
         self, 
         payload: int | str | dict, 
@@ -4153,60 +4207,6 @@ class P115OpenClient(ClientRequestMixin):
         elif isinstance(payload, int):
             payload = {"pick_code": self.to_pickcode(payload)}
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
-
-    @overload
-    def fs_update(
-        self, 
-        payload: dict, 
-        /, 
-        base_url: str | Callable[[], str] = "https://proapi.115.com", 
-        *, 
-        async_: Literal[False] = False, 
-        **request_kwargs, 
-    ) -> dict:
-        ...
-    @overload
-    def fs_update(
-        self, 
-        payload: dict, 
-        /, 
-        base_url: str | Callable[[], str] = "https://proapi.115.com", 
-        *, 
-        async_: Literal[True], 
-        **request_kwargs, 
-    ) -> Coroutine[Any, Any, dict]:
-        ...
-    def fs_update(
-        self, 
-        payload: dict, 
-        /, 
-        base_url: str | Callable[[], str] = "https://proapi.115.com", 
-        *, 
-        async_: Literal[False, True] = False, 
-        **request_kwargs, 
-    ) -> dict | Coroutine[Any, Any, dict]:
-        """设置文件或目录（备注、标签、封面等）
-
-        POST https://proapi.115.com/open/ufile/update
-
-        .. hint::
-            即使文件已经被删除，也可以操作成功
-
-        .. admonition:: Reference
-
-            https://www.yuque.com/115yun/open/gyrpw5a0zc4sengm
-
-        :payload:
-            - file_id: int | str    💡 只能传入 1 个
-            - file_id[0]: int | str 💡 如果有多个，则按顺序给出
-            - file_id[1]: int | str
-            - ...
-            - file_name: str = <default> 💡 文件名
-            - star: 0 | 1 = <default> 💡 是否星标：0:取消星标 1:设置星标
-            - ...
-        """
-        api = complete_url("/open/ufile/update", base_url)
-        return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
     ########## Recyclebin API ##########
 
@@ -4770,6 +4770,70 @@ class P115OpenClient(ClientRequestMixin):
             **request_kwargs, 
         )
 
+    @overload
+    def upload_makedirs(
+        self, 
+        /, 
+        path: str, 
+        pid: int | str = 0, 
+        share_id: int = 0, 
+        *, 
+        async_: Literal[False] = False, 
+        **request_kwargs, 
+    ) -> dict:
+        ...
+    @overload
+    def upload_makedirs(
+        self, 
+        /, 
+        path: str, 
+        pid: int | str = 0, 
+        share_id: int = 0, 
+        *, 
+        async_: Literal[True], 
+        **request_kwargs, 
+    ) -> Coroutine[Any, Any, dict]:
+        ...
+    def upload_makedirs(
+        self, 
+        /, 
+        path: str, 
+        pid: int | str = 0, 
+        share_id: int = 0, 
+        *, 
+        async_: Literal[False, True] = False, 
+        **request_kwargs, 
+    ) -> dict | Coroutine[Any, Any, dict]:
+        """通过上传接口创建多层目录
+
+        :param path: 相对目录，以 / 作为层级分隔符
+        :param pid: 上传文件到此目录的 id 或 pickcode，或者指定的 target（格式为 f"U_{aid}_{pid}" 或 f"S_{share_id}_{pid}"）
+        :param share_id: 共享 id
+        :param async_: 是否异步
+        :param request_kwargs: 其余请求参数
+
+        :return: 接口响应
+        """
+        if isinstance(pid, str) and pid.startswith(("U_", "S_")):
+            target = pid
+        else:
+            pid = to_id(pid)
+            if share_id:
+                target = f"S_{share_id}_{pid}"
+            else:
+                target = f"U_1_{pid}"
+        def gen_step():
+            resp = yield self.upload_init_open(
+                {"fileid": "0"*40, "file_size": 0, "file_name": ".", "target": target, "path": path}, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+            if resp["state"]:
+                resp_target = resp["target"] = resp["data"]["target"]
+                resp["cid"] = resp_target.rpartition("_")[-1]
+            return resp
+        return run_gen_step(gen_step, async_)
+
     ########## User API ##########
 
     @overload
@@ -4883,6 +4947,7 @@ class P115OpenClient(ClientRequestMixin):
     fs_delete_open = fs_delete
     fs_files_open = fs_files
     fs_info_open = fs_info
+    fs_makedirs_open = upload_makedirs
     fs_mkdir_open = fs_mkdir
     fs_move_open = fs_move
     fs_rename_open = fs_rename
@@ -4902,6 +4967,7 @@ class P115OpenClient(ClientRequestMixin):
     user_info_open = user_info
     upload_file_init_open = upload_file_init
     upload_file_open = upload_file
+    upload_makedirs_open = upload_makedirs
     vip_qr_url_open = vip_qr_url
 
     to_id = staticmethod(to_id)
@@ -11916,7 +11982,7 @@ class P115Client(P115OpenClient):
         POST https://webapi.115.com/rb/delete
 
         .. caution::
-            ⚠️ 请不要并发执行，但不限制文件数
+            ⚠️ 请不要并发执行，但似乎不限制文件数
 
         .. caution::
             删除和（从回收站）还原是互斥的，同时最多只允许执行一个操作
@@ -12003,7 +12069,7 @@ class P115Client(P115OpenClient):
 
         :payload:
             - file_ids: int | str 💡 文件或目录的 id，多个用逗号 "," 隔开
-            - user_id: int | str = <default> 💡 用户 id
+            - user_id: int | str = <default> 💡 用户 id，可以随便乱填
         """
         api = complete_url("/rb/delete", base_url=base_url, app=app)
         if isinstance(payload, (int, str)):
@@ -14138,6 +14204,65 @@ class P115Client(P115OpenClient):
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
 
     @overload
+    def fs_files_update_app2(
+        self, 
+        payload: int | str | tuple[int | str] | list | dict, 
+        /, 
+        app: str = "android", 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[False] = False, 
+        **request_kwargs, 
+    ) -> dict:
+        ...
+    @overload
+    def fs_files_update_app2(
+        self, 
+        payload: int | str | tuple[int | str] | list | dict, 
+        /, 
+        app: str = "android", 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[True], 
+        **request_kwargs, 
+    ) -> Coroutine[Any, Any, dict]:
+        ...
+    def fs_files_update_app2(
+        self, 
+        payload: int | str | tuple[int | str] | list | dict, 
+        /, 
+        app: str = "android", 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[False, True] = False, 
+        **request_kwargs, 
+    ) -> dict | Coroutine[Any, Any, dict]:
+        """设置（若干个）文件或目录（名字、备注、标签等）
+
+        POST https://proapi.115.com/{app}/files
+
+        :payload:
+            - file_id: int | str
+            - file_id[]: int | str
+            - ...
+            - file_id[0]: int | str
+            - file_id[1]: int | str
+            - ...
+            - file_desc: str = <default> 💡 可以用 html
+            - file_label: int | str = <default> 💡 标签 id，多个用逗号 "," 隔开，可以是不存在的非零 id，也会成功关联，但不会产生操作事件 "folder_label"
+            - file_name: str = <default>        💡 文件或目录名
+            - fid_cover: int | str = <default>  💡 封面图片的文件 id，多个用逗号 "," 隔开，如果要删除，值设为 0 即可
+            - show_play_long: 0 | 1 = <default> 💡 文件名称显示时长
+            - ...
+        """
+        api = complete_url("/files", base_url=base_url, app=app)
+        if isinstance(payload, (int, str)):
+            payload = {"file_id": payload}
+        elif isinstance(payload, tuple):
+            payload = {f"file_id[i]": p for i, p in enumerate(payload)}
+        return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
+
+    @overload
     def fs_folder_app(
         self, 
         payload: int | str | dict = 0, 
@@ -14182,7 +14307,7 @@ class P115Client(P115OpenClient):
             - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
             - ...
         """
-        api = complete_url("/folder/update", base_url=base_url, app=app)
+        api = complete_url("/folder/update", base_url=base_url, app=app, force_app=("wechatmini", "alipaymini"))
         if not isinstance(payload, dict):
             payload = {"p_id": payload}
         payload = {"limit": 1150, "offset": 0, "p_id": 0, "user_id": self.user_id, **payload}
@@ -14241,7 +14366,7 @@ class P115Client(P115OpenClient):
             - aid: int = 1
             - ...
         """
-        api = complete_url("/folder", base_url=base_url, app=app)
+        api = complete_url("/folder", base_url=base_url, app=app, force_app=("wechatmini", "alipaymini"))
         if not isinstance(payload, dict):
             payload = {"p_id": payload}
         payload = {"aid": 1, "limit": 1150, "offset": 0, "p_id": 0, "user_id": self.user_id, **payload}
@@ -14446,10 +14571,10 @@ class P115Client(P115OpenClient):
 
         :payload:
             - name: str 💡 名字
-            - pid: int | str = 0 💡 在此目录 id 下创建目录
-            - aid: int = 1 💡 area_id
+            - pid: int | str = 0   💡 在此目录 id 下创建目录
+            - aid: int = 1         💡 area_id
             - cid: int = <default> 💡 文件或目录的 id，优先级高于 ``pid``
-            - user_id: int | str = <default> 💡 用户 id
+            - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
             - ...
         """
         api = complete_url("/folder/update", base_url=base_url, app=app)
@@ -14499,10 +14624,10 @@ class P115Client(P115OpenClient):
 
         :payload:
             - name: str 💡 名字
-            - pid: int | str = 0 💡 在此目录 id 下创建目录
-            - aid: int = 1 💡 area_id
+            - pid: int | str = 0   💡 在此目录 id 下创建目录
+            - aid: int = 1         💡 area_id
             - cid: int = <default> 💡 文件或目录的 id，优先级高于 ``pid``
-            - user_id: int | str = <default> 💡 用户 id
+            - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
             - ...
         """
         api = complete_url("/folder", base_url=base_url, app=app)
@@ -16797,6 +16922,7 @@ class P115Client(P115OpenClient):
         :payload:
             - name: str          💡 新建目录名称，限制 255 个字符
             - pid: int | str = 0 💡 上级目录的 id
+            - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
         """
         if isinstance(payload, str):
             payload = {"name": payload}
@@ -16927,7 +17053,7 @@ class P115Client(P115OpenClient):
         :payload:
             - ids: int | str    💡 文件或目录 id，多个用逗号 "," 隔开
             - to_cid: int | str 💡 目标目录 id
-            - user_id: int | str = <default> 💡 用户 id
+            - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
         """
         api = complete_url("/files/move", base_url=base_url, app=app)
         if isinstance(payload, (int, str)):
@@ -19598,7 +19724,7 @@ class P115Client(P115OpenClient):
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> dict | Coroutine[Any, Any, dict]:
-        """重命名文件或目录
+        """（批量）重命名文件或目录
 
         POST https://webapi.115.com/files/batch_rename
 
@@ -19651,7 +19777,7 @@ class P115Client(P115OpenClient):
         async_: Literal[False, True] = False, 
         **request_kwargs, 
     ) -> dict | Coroutine[Any, Any, dict]:
-        """重命名文件或目录
+        """（批量）重命名文件或目录
 
         POST https://proapi.115.com/{app}/files/batch_rename
 
@@ -19669,6 +19795,58 @@ class P115Client(P115OpenClient):
         elif not isinstance(payload, dict):
             payload = {f"files_new_name[{fid}]": name for fid, name in payload}
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
+
+    @overload
+    def fs_rename_single_app(
+        self, 
+        payload: tuple[int | str, str] | dict, 
+        /, 
+        app: str = "android", 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[False] = False, 
+        **request_kwargs, 
+    ) -> dict:
+        ...
+    @overload
+    def fs_rename_single_app(
+        self, 
+        payload: tuple[int | str, str] | dict, 
+        /, 
+        app: str = "android", 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[True], 
+        **request_kwargs, 
+    ) -> Coroutine[Any, Any, dict]:
+        ...
+    def fs_rename_single_app(
+        self, 
+        payload: tuple[int | str, str] | dict, 
+        /, 
+        app: str = "android", 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[False, True] = False, 
+        **request_kwargs, 
+    ) -> dict | Coroutine[Any, Any, dict]:
+        """对单个文件或目录改名，此接口是对 ``fs_folder_update_app`` 的封装
+
+        :payload:
+            - name: str      💡 新建目录名称，限制 255 个字符
+            - cid: int | str 💡 上级目录的 id
+            - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
+        """
+        if isinstance(payload, tuple):
+            cid, name = payload
+            payload = {"cid": cid, "name": name}
+        return self.fs_folder_update_app(
+            payload, 
+            app=app, 
+            base_url=base_url, 
+            async_=async_, 
+            **request_kwargs, 
+        )
 
     @overload
     def fs_rename_clean_names(
@@ -20763,7 +20941,7 @@ class P115Client(P115OpenClient):
         :payload:
             - ids: int | str 💡 文件或目录 id，多个用逗号 "," 隔开
             - star: 0 | 1 = 1
-            - user_id: int | str = <default> 💡 用户 id
+            - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
         """
         api = complete_url("/files/star", base_url=base_url, app=app)
         if isinstance(payload, (int, str)):
@@ -21299,7 +21477,7 @@ class P115Client(P115OpenClient):
             - pick_code: str 💡 提取码，和 ``pickcode`` 只需提供其一
             - share_id: int | str = <default> 💡 共享 id
             - local: 0 | 1 = 0 💡 是否本地，如果为 1，则只返回源文件下载链接，否则只返回 m3u8 文件下载链接
-            - user_id: int | str = <default> 💡 用户 id
+            - user_id: int | str = <default> 💡 用户 id，可以随便乱填
         """
         if app == "open":
             return self.fs_video_open(
@@ -21581,7 +21759,7 @@ class P115Client(P115OpenClient):
         :payload:
             - pick_code: str
             - track_id: str
-            - user_id: int = <default>
+            - user_id: int = <default> 💡 用户 id，可以随便乱填
         """
         api = complete_url("/movies/user_multitrack", base_url=base_url)
         return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
@@ -28019,7 +28197,7 @@ class P115Client(P115OpenClient):
         :payload:
             - tid: int | str = "" 💡 不传就是清空，多个用逗号 "," 隔开
             - password: int | str = "000000" 💡 安全密钥，是 6 位数字
-            - user_id: int | str = <default> 💡 用户 id
+            - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
         """
         api = complete_url("/rb/secret_del", base_url=base_url, app=app)
         if isinstance(payload, (int, str)):
@@ -28297,7 +28475,7 @@ class P115Client(P115OpenClient):
 
         :payload:
             - tid: int | str 💡 多个用逗号 "," 隔开
-            - user_id: int | str = <default> 💡 用户 id
+            - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
         """
         api = complete_url("/rb/revert", base_url=base_url, app=app)
         if isinstance(payload, (int, str)):
@@ -30889,6 +31067,7 @@ class P115Client(P115OpenClient):
     @overload
     def upload_info(
         self, 
+        payload: int | dict = 0, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -30899,6 +31078,7 @@ class P115Client(P115OpenClient):
     @overload
     def upload_info(
         self, 
+        payload: int | dict = 0, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -30908,6 +31088,7 @@ class P115Client(P115OpenClient):
         ...
     def upload_info(
         self, 
+        payload: int | dict = 0, 
         /, 
         base_url: str | Callable[[], str] = "https://webapi.115.com", 
         *, 
@@ -30917,13 +31098,20 @@ class P115Client(P115OpenClient):
         """获取和上传有关的信息，其中 "user_id" 和 "userkey" 是至关重要的
 
         GET https://webapi.115.com/files/uploadinfo
+
+        :payload:
+            - app_id: int = 0
+            - user_id: int | str = <default> 💡 用户 id，无论传什么都是你自己，即无效
         """
         api = complete_url("/files/uploadinfo", base_url)
-        return self.request(url=api, async_=async_, **request_kwargs)
+        if isinstance(payload, int):
+            payload = {"app_id": payload}
+        return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
     def upload_info_app(
         self, 
+        payload: int | dict = 0, 
         /, 
         base_url: str | Callable[[], str] = "https://proapi.115.com", 
         *, 
@@ -30934,6 +31122,7 @@ class P115Client(P115OpenClient):
     @overload
     def upload_info_app(
         self, 
+        payload: int | dict = 0, 
         /, 
         base_url: str | Callable[[], str] = "https://proapi.115.com", 
         *, 
@@ -30943,6 +31132,7 @@ class P115Client(P115OpenClient):
         ...
     def upload_info_app(
         self, 
+        payload: int | dict = 0, 
         /, 
         base_url: str | Callable[[], str] = "https://proapi.115.com", 
         *, 
@@ -30952,9 +31142,15 @@ class P115Client(P115OpenClient):
         """获取和上传有关的信息，其中 "user_id" 和 "userkey" 是至关重要的
 
         GET https://proapi.115.com/app/uploadinfo
+
+        :payload:
+            - app_id: int = 0
+            - user_id: int | str = <default> 💡 用户 id，无论传什么都是你自己，即无效
         """
         api = complete_url("/app/uploadinfo", base_url)
-        return self.request(url=api, async_=async_, **request_kwargs)
+        if isinstance(payload, int):
+            payload = {"app_id": payload}
+        return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
     def upload_init(
@@ -31037,6 +31233,7 @@ class P115Client(P115OpenClient):
     @overload
     def upload_key(
         self, 
+        payload: int | dict = 0, 
         /, 
         app: str = "android", 
         base_url: str | Callable[[], str] = "https://proapi.115.com", 
@@ -31048,6 +31245,7 @@ class P115Client(P115OpenClient):
     @overload
     def upload_key(
         self, 
+        payload: int | dict = 0, 
         /, 
         app: str = "android", 
         base_url: str | Callable[[], str] = "https://proapi.115.com", 
@@ -31058,6 +31256,7 @@ class P115Client(P115OpenClient):
         ...
     def upload_key(
         self, 
+        payload: int | dict = 0, 
         /, 
         app: str = "android", 
         base_url: str | Callable[[], str] = "https://proapi.115.com", 
@@ -31068,10 +31267,16 @@ class P115Client(P115OpenClient):
         """获取 user_key
 
         GET https://proapi.115.com/{app}/2.0/user/upload_key
+
+        :payload:
+            - app_id: int = 0
+            - user_id: int | str = <default> 💡 用户 id，无论传什么都是你自己，即无效
         """
         api = complete_url("/2.0/user/upload_key", base_url=base_url, app=app)
+        if isinstance(payload, int):
+            payload = {"app_id": payload}
         def gen_step():
-            resp = yield self.request(url=api, async_=async_, **request_kwargs)
+            resp = yield self.request(url=api, params=payload, async_=async_, **request_kwargs)
             if resp["state"]:
                 self.user_key = resp["data"]["userkey"]
             return resp
@@ -32064,7 +32269,6 @@ class P115Client(P115OpenClient):
                 url=resp["host"], 
                 method="POST", 
                 data={
-                    "name": filename, 
                     "key": resp["object"], 
                     "policy": resp["policy"], 
                     "OSSAccessKeyId": resp["accessid"], 
@@ -32094,6 +32298,8 @@ class P115Client(P115OpenClient):
         callback: None | dict = None, 
         upload_id: str = "", 
         endpoint: str = "https://oss-cn-shenzhen.aliyuncs.com", 
+        user_id: int = 0, 
+        user_key: str = "", 
         *, 
         async_: Literal[False] = False, 
         **request_kwargs, 
@@ -32115,6 +32321,8 @@ class P115Client(P115OpenClient):
         callback: None | dict = None, 
         upload_id: str = "", 
         endpoint: str = "https://oss-cn-shenzhen.aliyuncs.com", 
+        user_id: int = 0, 
+        user_key: str = "", 
         *, 
         async_: Literal[True], 
         **request_kwargs, 
@@ -32135,6 +32343,8 @@ class P115Client(P115OpenClient):
         callback: None | dict = None, 
         upload_id: str = "", 
         endpoint: str = "https://oss-cn-shenzhen.aliyuncs.com", 
+        user_id: int = 0, 
+        user_key: str = "", 
         *, 
         async_: Literal[False, True] = False, 
         **request_kwargs, 
@@ -32177,11 +32387,16 @@ class P115Client(P115OpenClient):
         :param callback: 回调数据
         :param upload_id: 上传任务 id
         :param endpoint: 上传目的网址
+        :param user_id: 用户 id
+        :param user_key: 用户的 ``user_key``，作为生成签名时的一个参数
         :param async_: 是否异步
         :param request_kwargs: 其余请求参数
 
         :return: 接口响应
         """
+        if not (user_id and user_key):
+            user_id = self.user_id
+            user_key = self.user_key
         return upload_file(
             file=file, 
             pid=pid, 
@@ -32190,8 +32405,8 @@ class P115Client(P115OpenClient):
             filesha1=filesha1, 
             filesize=filesize, 
             dirname=dirname, 
-            user_id=self.user_id, 
-            user_key=self.user_key, 
+            user_id=user_id, 
+            user_key=user_key, 
             payload=payload, 
             partsize=partsize, 
             callback=callback, 
@@ -32200,6 +32415,91 @@ class P115Client(P115OpenClient):
             async_=async_, # type: ignore
             **request_kwargs, 
         )
+
+    @overload
+    def upload_makedirs(
+        self, 
+        /, 
+        path: str, 
+        pid: int | str = 0, 
+        share_id: int = 0, 
+        user_id: int = 0, 
+        user_key: str = "", 
+        *, 
+        async_: Literal[False] = False, 
+        **request_kwargs, 
+    ) -> dict:
+        ...
+    @overload
+    def upload_makedirs(
+        self, 
+        /, 
+        path: str, 
+        pid: int | str = 0, 
+        share_id: int = 0, 
+        user_id: int = 0, 
+        user_key: str = "", 
+        *, 
+        async_: Literal[True], 
+        **request_kwargs, 
+    ) -> Coroutine[Any, Any, dict]:
+        ...
+    def upload_makedirs(
+        self, 
+        /, 
+        path: str, 
+        pid: int | str = 0, 
+        share_id: int = 0, 
+        user_id: int = 0, 
+        user_key: str = "", 
+        *, 
+        async_: Literal[False, True] = False, 
+        **request_kwargs, 
+    ) -> dict | Coroutine[Any, Any, dict]:
+        """通过上传接口创建多层目录
+
+        :param path: 相对目录，以 / 作为层级分隔符
+        :param pid: 上传文件到此目录的 id 或 pickcode，或者指定的 target（格式为 f"U_{aid}_{pid}" 或 f"S_{share_id}_{pid}"）
+        :param share_id: 共享 id
+        :param user_id: 用户 id
+        :param user_key: 用户的 ``user_key``，作为生成签名时的一个参数
+        :param async_: 是否异步
+        :param request_kwargs: 其余请求参数
+
+        :return: 接口响应
+        """
+        if isinstance(pid, str) and pid.startswith(("U_", "S_")):
+            target = pid
+        else:
+            pid = to_id(pid)
+            if share_id:
+                target = f"S_{share_id}_{pid}"
+            else:
+                target = f"U_1_{pid}"
+        if not (user_id and user_key):
+            user_id = self.user_id
+            user_key = self.user_key
+        def gen_step():
+            resp = yield self.upload_init(
+                {
+                    "fileid": "0"*40, 
+                    "filesize": 0, 
+                    "filename": ".", 
+                    "target": target, 
+                    "path": path, 
+                    "userid": user_id, 
+                    "userkey": user_key, 
+                }, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+            if not resp["pickcode"]:
+                resp["state"] = False
+            else:
+                resp["state"] = True
+                resp["cid"] = resp["target"].rpartition("_")[-1]
+            return resp
+        return run_gen_step(gen_step, async_)
 
     ########## User API ##########
 

@@ -19,7 +19,6 @@ from collections.abc import (
 )
 from contextlib import suppress
 from dataclasses import dataclass
-from functools import partial
 from itertools import cycle, dropwhile
 from os import PathLike
 from re import compile as re_compile
@@ -48,14 +47,6 @@ from ..util import (
 CRE_SPLIT_ARCHIVE_match = re_compile(r"\.(?i:(?:zip|7z)\.[0-9]{3,}|(?:r|z)[0-9]{2,})$").search
 
 _get_webapi_origin_fs_info: Final = cycle((
-    "https://webapi.115.com", "https://115cdn.com/webapi", "https://115vod.com/webapi", 
-    "https://f.115.com/api/proxy/115", "https://n.115.com/api/proxy/115", 
-)).__next__
-_get_webapi_origin_fs_dir_getid: Final = cycle((
-    "https://webapi.115.com", "https://115cdn.com/webapi", "https://115vod.com/webapi", 
-    "https://f.115.com/api/proxy/115", "https://n.115.com/api/proxy/115", 
-)).__next__
-_get_webapi_origin_fs_dir_getid2: Final = cycle((
     "https://webapi.115.com", "https://115cdn.com/webapi", "https://115vod.com/webapi", 
     "https://f.115.com/api/proxy/115", "https://n.115.com/api/proxy/115", 
 )).__next__
@@ -1826,19 +1817,16 @@ def get_id_to_name(
                 else:
                     with suppress(KeyError):
                         return id_to_dirnode[(name, cid)]
-        from .iterdir import search_iter
-        suffix = ""
-        if ensure_file:
-            suffix = name.rpartition(".")[-1]
-            if not suffix.isalnum():
-                suffix = ""
-        if attr := (yield first_if(
-            lambda attr, /: attr["name"] == name and (recursive or attr["parent_id"] == cid) and (
-                not ensure_file or 
-                size < 0 or 
-                attr["size"] == size
-            ), 
-            search_iter(
+
+        from .iterdir import iterdir, search_iter
+
+        if recursive:
+            suffix = ""
+            if ensure_file:
+                suffix = name.rpartition(".")[-1]
+                if not suffix.isalnum():
+                    suffix = ""
+            it = search_iter(
                 client, 
                 search_value=name, 
                 cid=cid, 
@@ -1849,8 +1837,22 @@ def get_id_to_name(
                 app=app, 
                 async_=async_, 
                 **request_kwargs, 
-            ), 
-            default=None, 
+            )
+        else:
+            it = iterdir(
+                client, 
+                cid=cid, 
+                ensure_file=ensure_file, 
+                app=app, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+        if attr := (yield first_if(
+            lambda attr, /: attr["name"] == name and (
+                not ensure_file or 
+                size < 0 or 
+                attr["size"] == size
+            ), it, default=None, 
         )):
             return P115ID(attr["id"], attr, about="name", name=name)
         throw(
@@ -1937,17 +1939,29 @@ def get_parent_id(
             if id_to_dirnode:
                 with suppress(KeyError): 
                     return IdToDirnodeProxy(id_to_dirnode).get_parent_id(id)
-        ancestors = yield get_ancestors(
-            client, 
-            id, 
-            id_to_dirnode=id_to_dirnode, 
-            ensure_file=ensure_file, 
-            refresh=refresh, 
-            app=app, 
-            async_=async_, 
-            **request_kwargs, 
-        )
-        return ancestors[-1]["parent_id"]
+        if not isinstance(client, P115Client) or app == "open":
+            ancestors = yield get_ancestors(
+                client, 
+                id, 
+                id_to_dirnode=id_to_dirnode, 
+                ensure_file=ensure_file, 
+                refresh=refresh, 
+                app=app, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+            return ancestors[-1]["parent_id"]
+        else:
+            attr = yield get_attr(
+                client, 
+                id, 
+                ensure_parent_id=True, 
+                id_to_dirnode=id_to_dirnode, 
+                app=app, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+            return attr["parent_id"]
     return run_gen_step(gen_step, async_)
 
 
@@ -2647,20 +2661,15 @@ def share_get_id_to_name(
                     with suppress(KeyError):
                         return id_to_dirnode[(name, cid)]
 
-        from .iterdir import share_search_iter
+        from .iterdir import share_iterdir, share_search_iter
 
-        suffix = ""
-        if ensure_file:
-            suffix = name.rpartition(".")[-1]
-            if not suffix.isalnum():
-                suffix = ""
-        if attr := (yield first_if(
-            lambda attr, /: attr["name"] == name and (
-                not ensure_file or 
-                size < 0 or 
-                attr["size"] == size
-            ), 
-            share_search_iter(
+        if recursive:
+            suffix = ""
+            if ensure_file:
+                suffix = name.rpartition(".")[-1]
+                if not suffix.isalnum():
+                    suffix = ""
+            it = share_search_iter(
                 client, 
                 **payload, 
                 search_value=name, 
@@ -2671,8 +2680,22 @@ def share_get_id_to_name(
                 page_size=1110, 
                 async_=async_, 
                 **request_kwargs, 
-            ), 
-            default=None, 
+            )
+        else:
+            it = share_iterdir(
+                client, 
+                **payload, 
+                cid=cid, 
+                ensure_file=ensure_file, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+        if attr := (yield first_if(
+            lambda attr, /: attr["name"] == name and (
+                not ensure_file or 
+                size < 0 or 
+                attr["size"] == size
+            ), it, default=None, 
         )):
             return P115ID(attr["id"], attr, about="name", name=name)
         throw(
@@ -2893,6 +2916,7 @@ def get_file_count(
     return run_gen_step(gen_step, async_)
 
 
+# TODO: 给 iterutils 增加 count_if 函数，我记得草稿里有，还有其它各种函数，顺便一起安排上
 @overload
 def get_dir_count(
     client: str | PathLike | P115Client, 
@@ -3017,7 +3041,16 @@ def get_pickcode_stable_point(
         )
         check_response(resp)
         if not resp["count"]:
-            raise RuntimeError("can't get pickcode_stable_point")
-        return get_stable_point(resp["data"][0]["pick_code"])
+            resp = yield client.fs_mkdir_app(
+                {"user_id": user_id, "name": "云下载"}, 
+                app=app, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+            check_response(resp)
+            info = resp["data"]
+        else:
+            info = resp["data"][0]
+        return get_stable_point(info["pick_code"])
     return run_gen_step(gen_step, async_)
 

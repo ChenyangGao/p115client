@@ -61,8 +61,9 @@ class IdToDirnodeProxy(MutableMapping[int | tuple[str, int], tuple[str, int] | i
         return self.data[key]
 
     def __setitem__(self, key: int | tuple[str, int], val: tuple[str, int] | int, /):
-        self.pop(key, None)
         data = self.data
+        if key in data:
+            data.pop(data.get(key, 0), None)
         data[key] = val
         data[val] = key
 

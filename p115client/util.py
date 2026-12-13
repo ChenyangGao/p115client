@@ -631,13 +631,14 @@ def normalize_pickcode(pickcode: str, /):
 
 def id_to_dirnode_set(
     data: int | str | MutableMapping[int | tuple[str, int], tuple[str, int] | int], 
-    /, 
     key: int | tuple[str, int], 
     val: tuple[str, int] | int, 
+    /, 
 ):
     if not isinstance(data, MutableMapping):
         data = ID_TO_DIRNODE_CACHE[data]
-    id_to_dirnode_pop(data, key, None)
+    if key in data:
+        data.pop(data.get(key, 0), None)
     data[key] = val
     data[val] = key
 
@@ -645,23 +646,23 @@ def id_to_dirnode_set(
 @overload
 def id_to_dirnode_pop(
     data: int | str | MutableMapping[int | tuple[str, int], tuple[str, int] | int], 
-    /, 
     key: int | tuple[str, int], 
+    /, 
     default: Undefined = undefined, 
 ) -> tuple[str, int] | int:
     ...
 @overload
 def id_to_dirnode_pop[D](
     data: int | str | MutableMapping[int | tuple[str, int], tuple[str, int] | int], 
-    /, 
     key: int | tuple[str, int], 
+    /, 
     default: D, 
 ) -> tuple[str, int] | int | D:
     ...
 def id_to_dirnode_pop[D](
     data: int | str | MutableMapping[int | tuple[str, int], tuple[str, int] | int], 
-    /, 
     key: int | tuple[str, int], 
+    /, 
     default: Undefined | D = undefined, 
 ) -> tuple[str, int] | int | D:
     if not isinstance(data, MutableMapping):

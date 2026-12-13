@@ -1162,8 +1162,9 @@ def makedir(
         client = P115Client(client)
     if app == "open" or not isinstance(client, P115Client):
         if contain_dir:
-            raise ValueError("115 Open does not support one-shot multiple-level directories creation")
-        makedir: Callable = client.fs_mkdir_open
+            makedir: Callable = client.fs_makedirs_open
+        else:
+            makedir = client.fs_mkdir_open
     elif app in ("", "web", "desktop", "aps"):
         if contain_dir:
             makedir = client.fs_makedirs
@@ -1252,8 +1253,9 @@ def iter_batch_makedir(
     pid = _get_id(pid)
     if app == "open" or not isinstance(client, P115Client):
         if contain_dir:
-            raise ValueError("115 Open does not support one-shot multiple-level directories creation")
-        makedir: Callable = client.fs_mkdir_open
+            makedir: Callable = client.fs_makedirs_open
+        else:
+            makedir = client.fs_mkdir_open
     elif app in ("", "web", "desktop", "aps"):
         if contain_dir:
             makedir = client.fs_makedirs

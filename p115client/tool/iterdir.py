@@ -12,7 +12,7 @@ __all__ = [
 __doc__ = "这个模块提供了一些和目录信息罗列有关的函数"
 
 from asyncio import create_task, sleep as async_sleep, Task
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import (
     AsyncIterable, AsyncIterator, Callable, Coroutine, Generator, 
     Iterable, Iterator, Mapping, MutableMapping, Sequence, 
@@ -595,12 +595,14 @@ def iterdir(
     )
 
 
+# TODO: 应该支持并发，以加快速度
 @overload
 def iterdir_skim(
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
     page_size: int = 10_000, 
     user_id: int = 0, 
+    max_depth: int = 1, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     cooldown: float = 0, 
     *, 
@@ -614,6 +616,7 @@ def iterdir_skim(
     cid: int | str | Mapping = 0, 
     page_size: int = 10_000, 
     user_id: int = 0, 
+    max_depth: int = 1, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     cooldown: float = 0, 
     *, 
@@ -626,18 +629,24 @@ def iterdir_skim(
     cid: int | str | Mapping = 0, 
     page_size: int = 10_000, 
     user_id: int = 0, 
+    max_depth: int = 1, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     cooldown: float = 0, 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
 ) -> Iterator[dict] | AsyncIterator[dict]:
-    """迭代目录，获取目录信息
+    """迭代目录，但只获取目录信息
 
     :param client: 115 客户端或 cookies
     :param cid: 目录 id 或 pickcode
     :param page_size: 分页大小
     :param user_id: 用户 id，如果 <= 0，则默认是 ``client`` 所对应的用户 id
+    :param max_depth: 最大递归拉取深度
+
+        - <= 0: 无限 ♾️
+        - >= 1: 特定的深度，目前最多支持 25 个层级
+
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param cooldown: 冷却时间，单位为秒
     :param async_: 是否异步
@@ -645,19 +654,20 @@ def iterdir_skim(
 
     :return: 迭代器，仅返回此目录内的目录信息
     """
-    if isinstance(cid, Mapping):
-        cid = cast(int | str, get_first(cid, "id", "pickcode"))
-    cid = _get_id(cid)
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     if user_id <= 0:
         user_id = client.user_id
     if id_to_dirnode is None:
         id_to_dirnode = ID_TO_DIRNODE_CACHE[user_id]
+    # NOTE: 目前目录最多支持 25 个层级
+    if not (1 <= max_depth <= 25):
+        max_depth = 25
     fs_folder: Callable = client.fs_folder_app
     if cooldown > 0:
         fs_folder = call_sleep(fs_folder, duration=cooldown, async_=async_)
     def gen_step():
+        nonlocal cid
         def normalize_attr(info, /):
             cid = int(info["cid"])
             pid = int(info["pid"])
@@ -674,23 +684,37 @@ def iterdir_skim(
                 "category_cover": info["category_cover"], 
                 "ancestors": [*ancestors, {"id": cid, "parent_id": pid, "name": name}], 
             }
-        payload = {"user_id": user_id, "p_id": cid, "limit": page_size, "offset": 0}
-        count = -1
-        while True:
-            resp = yield fs_folder(payload, async_=async_, **request_kwargs)
-            check_response(resp)
-            if cid and int(resp["path"][-1]["cid"]) != cid:
-                throw(errno.ENOENT, cid)
-            if count == -1:
-                count = resp["count"]
-                update_resp_ancestors(resp, id_to_dirnode)
-                ancestors = resp["ancestors"]
-            data = resp["data"]
-            yield YieldFrom(map(normalize_attr, data))
-            size = len(data)
-            payload["offset"] += size
-            if not data or size < page_size or payload["offset"] >= count:
-                break
+        if isinstance(cid, Mapping):
+            cid = cast(int | str, get_first(cid, "id", "pickcode"))
+        cid = _get_id(cid)
+        dq: deque[tuple[int, int]] = deque()
+        get, put = dq.popleft, dq.append
+        put((max_depth, cid))
+        while dq:
+            remaining_depth, cid = get()
+            payload = {"user_id": user_id, "p_id": cid, "limit": page_size, "offset": 0}
+            is_first_loop = True
+            while True:
+                resp = yield fs_folder(payload, async_=async_, **request_kwargs)
+                check_response(resp)
+                if cid and int(resp["path"][-1]["cid"]) != cid:
+                    throw(errno.ENOENT, cid)
+                if is_first_loop:
+                    update_resp_ancestors(resp, id_to_dirnode)
+                    ancestors = resp["ancestors"]
+                    is_first_loop = False
+                data = resp["data"]
+                if not data:
+                    break
+                if remaining_depth > 1:
+                    for attr in map(normalize_attr, data):
+                        yield Yield(attr)
+                        put((remaining_depth-1, attr["id"]))
+                else:
+                    yield YieldFrom(map(normalize_attr, data))
+                payload["offset"] += len(data)
+                if payload["offset"] >= resp["count"]:
+                    break
     return run_gen_step_iter(gen_step, async_)
 
 
