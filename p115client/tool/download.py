@@ -144,7 +144,7 @@ def get_url(
     is_open = app == "open" or not isinstance(client, P115Client)
     if share_code:
         if is_open:
-            raise TypeError("open APIs can't get download link for share")
+            raise TypeError(f"open APIs can't get download link for share: {share_code!r}")
         def gen_step():
             assert isinstance(client, P115Client)
             if (0 <= size <= 1024 * 1024 * 50 
@@ -217,6 +217,8 @@ def get_url(
                 if not pickcode:
                     is_custom_pickcode = True
                     pickcode = _get_pickcode(client, attr)
+                if size < 0:
+                    size = attr.get("size", -1)
             elif isinstance(value, str) and is_valid_pickcode(value):
                 pickcode = value
             else:
@@ -235,6 +237,8 @@ def get_url(
                 pickcode = ""
                 if isinstance(fid, P115ID):
                     attr = fid.__dict__
+                    if size < 0:
+                        size = attr.get("size", -1)
                     try:
                         pickcode = attr["pickcode"]
                     except KeyError:
@@ -265,8 +269,9 @@ def get_url(
                             async_=async_, # type: ignore
                             **request_kwargs, 
                         )
+                        size = attr["size"]
                         pickcode = attr["pickcode"]
-                    if 0 <= attr.get("size", -1) <= 1024 * 1024 * 200:
+                    if 0 <= size <= 1024 * 1024 * 200:
                         request_kwargs["method"] = "GET"
                     else:
                         pickcode += ",0"
@@ -287,7 +292,7 @@ def get_url(
                         **request_kwargs, 
                     )
                 except P115AccessError as e:
-                    if is_custom_pickcode or "size" not in attr:
+                    if is_custom_pickcode or size < 0:
                         attr = yield get_attr(
                             client, 
                             pickcode, 
@@ -295,8 +300,9 @@ def get_url(
                             async_=async_, # type: ignore
                             **request_kwargs, 
                         )
+                        size = attr["size"]
                         pickcode = attr["pickcode"]
-                    if attr["size"] <= 1024 * 1024 * 200:
+                    if size <= 1024 * 1024 * 200:
                         try:
                             url = yield client.download_url(
                                 pickcode, 

@@ -194,6 +194,7 @@ SUFFIX_TO_TYPE: Final[dict[str, int]] = {
     ".dts": 3, 
     ".f4a": 3, 
     ".flac": 3, 
+    ".m3u8": 3, 
     ".m4a": 3, 
     ".mid": 3, 
     ".midi": 3, 
@@ -292,7 +293,7 @@ TYPE_TO_SUFFIXES: Final[dict[int, tuple[str, ...]]] = {
 ACTUAL_TYPE_TO_SUFFIXES = {
     1: (".chm", ".doc", ".docx", ".dps", ".dwg", ".et", ".htm", ".html", ".idx", ".jar", ".lrc", ".mdb", ".mdf", ".odp", ".ods", ".odt", ".pdf", ".pot", ".pps", ".ppsx", ".ppt", ".pptx", ".reg", ".rtf", ".sub", ".txt", ".wps", ".wri", ".xlam", ".xls", ".xlsb", ".xlsx", ".xltm", ".xltx", ".umd"), 
     2: (".bmp", ".dng", ".gif", ".jpeg", ".jpg", ".png", ".raw", ".svg", ".tif", ".tiff", ".webp"), 
-    3: (".aac", ".ac3", ".aiff", ".amr", ".ape", ".au", ".dsf", ".dts", ".flac", ".m4a", ".mid", ".midi", ".mp3", ".ogg", ".opus", ".ra", ".wav", ".wma", ".wv"), 
+    3: (".aac", ".ac3", ".aiff", ".amr", ".ape", ".au", ".dsf", ".dts", ".flac", ".m3u8", ".m4a", ".mid", ".midi", ".mp3", ".ogg", ".opus", ".ra", ".wav", ".wma", ".wv"), 
     4: (".3gp", ".asf", ".avi", ".dat", ".divx", ".f4v", ".flv", ".iso", ".m2ts", ".m4v", ".mkv", ".mov", ".mp4", ".mpe", ".mpeg", ".mpg", ".mts", ".ram", ".rm", ".rmvb", ".ts", ".vob", ".webm", ".wmv"), 
     5: (".7z", ".cab", ".dmg", ".msi", ".rar", ".rpm", ".tar", ".xz", ".z", ".zip"), 
     6: (".apk", ".bat", ".deb", ".exe", ".ipa", ".pkg"), 
