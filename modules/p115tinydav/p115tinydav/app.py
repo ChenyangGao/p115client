@@ -248,7 +248,7 @@ def make_application(
                                 last_update_dir[id] = None
                         # TODO: delete 和 move 是比较耗时的，或许应该专门再搞一个任务队列，避免阻塞 evnet 的执行
                         case ("delete", id):
-                            await client.fs_delete_app(id, async_=True)
+                            await client.fs_delete(id, async_=True)
                         case "move":
                             try:
                                 while True:

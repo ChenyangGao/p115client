@@ -195,6 +195,7 @@ def normalize_attr_web(
     /, 
     simple: bool = False, 
     keep_raw: bool = False, 
+    parse_int: bool = True, 
     default: None | Mapping[str, Any] | Iterable[tuple[str, Any]] = None, 
 ) -> dict[str, Any]:
     """翻译 ``P115Client.fs_files()``、``P115Client.fs_search()``、``P115Client.share_snap()`` 等方法响应的文件信息数据，使之便于阅读
@@ -202,10 +203,15 @@ def normalize_attr_web(
     :param info: 原始数据
     :param simple: 只提取少量必要字段 "is_dir", "id", "parent_id", "name", "sha1", "size", "pickcode", "is_collect", "ctime", "mtime", "type"
     :param keep_raw: 是否保留原始数据，如果为 True，则保存到 "raw" 字段
+    :param parse_int: 是否尝试将字符串转换为整数
     :param default: 一些预设值，可被覆盖
 
     :return: 翻译后的 dict 类型数据
     """
+    if parse_int:
+        to_int: Callable = try_parse_int
+    else:
+        to_int = lambda x, /: x
     attr: dict[str, Any] = {}
     if default:
         attr.update(default)
@@ -221,41 +227,41 @@ def normalize_attr_web(
         is_dir = not ("s" in info or "fs" in info)
     attr["is_dir"] = is_dir
     if is_dir:
-        attr["id"] = int(info["cid"])        # category_id
-        attr["parent_id"] = int(info["pid"]) # parent_id
+        attr["id"] = to_int(info["cid"])        # category_id
+        attr["parent_id"] = to_int(info["pid"]) # parent_id
     else:
-        attr["id"] = int(info["fid"])        # file_id
-        attr["parent_id"] = int(info["cid"]) # category_id
-    attr["name"] = info.get("n") or info.get("fn") or info["file_name"]
+        attr["id"] = to_int(info["fid"])        # file_id
+        attr["parent_id"] = to_int(info["cid"]) # category_id
+    attr["name"] = info.get("n") or info.get("fn") or info.get("name") or info["file_name"]
     attr["sha1"] = info.get("sha") or info.get("sha1") or ""
-    attr["size"] = int(info.get("s") or info.get("fs") or 0)
+    attr["size"] = to_int(info.get("s") or info.get("fs") or 0)
     if "pc" in info:
         attr["pickcode"] = info["pc"]
     if simple:
         if "c" in info:
-            attr["is_collect"] = int(info["c"])
+            attr["is_collect"] = to_int(info["c"])
         if "tp" in info:
-            attr["ctime"] = int(info["tp"])
+            attr["ctime"] = to_int(info["tp"])
         if "te" in info:
-            attr["mtime"] = int(info["te"])
+            attr["mtime"] = to_int(info["te"])
         if "star_time" in info:
-            attr["star_time"] = try_parse_int(info["star_time"] or 0)
+            attr["star_time"] = to_int(info["star_time"] or 0)
     else:
         if "pickcode" in attr:
             attr["pick_code"] = attr["pickcode"]
         attr["ico"] = info.get("ico", "folder" if is_dir else "")
         if "te" in info:
-            attr["mtime"] = attr["user_utime"] = int(info["te"])
+            attr["mtime"] = attr["user_utime"] = to_int(info["te"])
         if "tp" in info:
-            attr["ctime"] = attr["user_ptime"] = int(info["tp"])
+            attr["ctime"] = attr["user_ptime"] = to_int(info["tp"])
         if "to" in info:
-            attr["atime"] = attr["user_otime"] = int(info["to"])
+            attr["atime"] = attr["user_otime"] = to_int(info["to"])
         if "tu" in info:
-            attr["utime"] = int(info["tu"])
+            attr["utime"] = to_int(info["tu"])
         if t := info.get("t"):
-            attr["time"] = try_parse_int(t)
+            attr["time"] = to_int(t)
         if "star_time" in info:
-            attr["star_time"] = try_parse_int(info["star_time"] or 0)
+            attr["star_time"] = to_int(info["star_time"] or 0)
         if "fdes" in info:
             val = info["fdes"]
             if isinstance(val, str):
@@ -265,6 +271,7 @@ def normalize_attr_web(
             ("aid", "area_id"), 
             ("all_skip_login", "all_skip_login"), 
             ("audio_play_long", "audio_play_long"), 
+            ("category_cover", "category_cover"), 
             ("c", "is_collect"), 
             ("cc", "cover"), 
             ("cc", "category_cover"), 
@@ -277,6 +284,7 @@ def normalize_attr_web(
             ("e", "pick_expire"), 
             ("fl", "labels"), 
             ("hdf", "is_private"), 
+            ("is_share", "is_share"), 
             ("is_skip_login", "is_skip_login"), 
             ("is_top", "is_top"), 
             ("ispl", "show_play_long"), 
@@ -300,7 +308,7 @@ def normalize_attr_web(
             ("fuuid", "user_id"), 
         ):
             if key in info:
-                attr[name] = try_parse_int(info[key])
+                attr[name] = to_int(info[key])
         if vdi := info.get("vdi"):
             attr["defination"] = vdi
             match vdi:
@@ -338,6 +346,7 @@ def normalize_attr_app(
     /, 
     simple: bool = False, 
     keep_raw: bool = False, 
+    parse_int: bool = True, 
     default: None | Mapping[str, Any] | Iterable[tuple[str, Any]] = None, 
 ) -> dict[str, Any]:
     """翻译 ``P115Client.fs_files_app()`` 方法响应的文件信息数据，使之便于阅读
@@ -345,10 +354,15 @@ def normalize_attr_app(
     :param info: 原始数据
     :param simple: 只提取少量必要字段 "is_dir", "id", "parent_id", "name", "sha1", "size", "pickcode", "is_collect", "ctime", "mtime", "type"
     :param keep_raw: 是否保留原始数据，如果为 True，则保存到 "raw" 字段
+    :param parse_int: 是否尝试将字符串转换为整数
     :param default: 一些预设值，可被覆盖
 
     :return: 翻译后的 dict 类型数据
     """
+    if parse_int:
+        to_int: Callable = try_parse_int
+    else:
+        to_int = lambda x, /: x
     attr: dict[str, Any] = {}
     if default:
         attr.update(default)
@@ -361,20 +375,20 @@ def normalize_attr_app(
     else:
         is_dir = not ("s" in info or "fs" in info)
     attr["is_dir"] = is_dir
-    attr["id"] = int(info["fid"])               # file_id
-    attr["parent_id"] = int(info["pid"])        # parent_id
-    attr["name"] = info.get("fn") or info.get("n") or info["file_name"]
+    attr["id"] = to_int(info["fid"])               # file_id
+    attr["parent_id"] = to_int(info["pid"])        # parent_id
+    attr["name"] = info.get("fn") or info.get("n") or info.get("name") or info["file_name"]
     sha1 = attr["sha1"] = info.get("sha1") or info.get("sha") or ""
-    attr["size"] = int(info.get("fs") or info.get("s") or 0)
+    attr["size"] = to_int(info.get("fs") or info.get("s") or 0)
     if "pc" in info:
         attr["pickcode"] = info["pc"]
     if simple:
         if "ic" in info:
-            attr["is_collect"] = int(info["ic"])
+            attr["is_collect"] = to_int(info["ic"])
         if "uppt" in info:
-            attr["ctime"] = int(info["uppt"])
+            attr["ctime"] = to_int(info["uppt"])
         if "upt" in info:
-            attr["mtime"] = int(info["upt"])
+            attr["mtime"] = to_int(info["upt"])
     else:
         if "pickcode" in attr:
             attr["pick_code"] = attr["pickcode"]
@@ -385,11 +399,11 @@ def normalize_attr_app(
                 thumb = f"https://imgjump.115.com{thumb}&size=0&sha1={sha1}"
             attr["thumb"] = thumb
         if "uppt" in info: # pptime
-            attr["ctime"] = attr["user_ptime"] = int(info["uppt"])
+            attr["ctime"] = attr["user_ptime"] = to_int(info["uppt"])
         if "upt" in info: # ptime
-            attr["mtime"] = attr["user_utime"] = int(info["upt"])
+            attr["mtime"] = attr["user_utime"] = to_int(info["upt"])
         if "uet" in info: # utime
-            attr["utime"] = int(info["uet"])
+            attr["utime"] = to_int(info["uet"])
         for key, name in (
             ("aid", "area_id"),           # 域 id，表示文件的状态：1:正常 7:删除(回收站) 120:彻底删除
             ("all_skip_login", "all_skip_login"), # 是否支持免登录下载
@@ -428,7 +442,7 @@ def normalize_attr_app(
             ("v_img", "video_img_url"),   # 图片封面
         ):
             if key in info:
-                attr[name] = try_parse_int(info[key])
+                attr[name] = to_int(info[key])
     if is_dir:
         attr["type"] = 0
     elif (thumb := info.get("thumb")) and thumb.startswith("?"):
@@ -451,6 +465,7 @@ def normalize_attr_app2(
     /, 
     simple: bool = False, 
     keep_raw: bool = False, 
+    parse_int: bool = True, 
     default: None | Mapping[str, Any] | Iterable[tuple[str, Any]] = None, 
 ) -> dict[str, Any]:
     """翻译 ``P115Client.fs_files_app2()`` 方法响应的文件信息数据，使之便于阅读
@@ -458,10 +473,15 @@ def normalize_attr_app2(
     :param info: 原始数据
     :param simple: 只提取少量必要字段 "is_dir", "id", "parent_id", "name", "sha1", "size", "pickcode", "is_collect", "ctime", "mtime", "type"
     :param keep_raw: 是否保留原始数据，如果为 True，则保存到 "raw" 字段
+    :param parse_int: 是否尝试将字符串转换为整数
     :param default: 一些预设值，可被覆盖
 
     :return: 翻译后的 dict 类型数据
     """
+    if parse_int:
+        to_int: Callable = try_parse_int
+    else:
+        to_int = lambda x, /: x
     attr: dict[str, Any] = {}
     if default:
         attr.update(default)
@@ -476,24 +496,24 @@ def normalize_attr_app2(
     else:
         is_dir = not ("file_size" in info or "size" in info)
     attr["is_dir"] = is_dir
-    attr["id"] = int(get_first(info, "file_id", "category_id"))
-    attr["parent_id"] = int(get_first(info, "parent_id", "category_id"))
+    attr["id"] = to_int(get_first(info, "file_id", "category_id"))
+    attr["parent_id"] = to_int(get_first(info, "parent_id", "category_id"))
     attr["name"] = get_first(info, "file_name", "category_name")
     attr["sha1"] = info.get("sha1") or info.get("file_sha1") or ""
-    attr["size"] = int(info.get("file_size") or 0)
+    attr["size"] = to_int(info.get("file_size") or 0)
     if "pick_code" in info:
         attr["pickcode"] = info["pick_code"]
     if simple:
         if "is_collect" in info:
-            attr["is_collect"] = int(info["is_collect"])
+            attr["is_collect"] = to_int(info["is_collect"])
         if "user_pptime" in info:
-            attr["ctime"] = int(info["user_pptime"])
+            attr["ctime"] = to_int(info["user_pptime"])
         elif "pptime" in info:
-            attr["ctime"] = int(info["pptime"])
+            attr["ctime"] = to_int(info["pptime"])
         if "user_ptime" in info:
-            attr["mtime"] = int(info["user_ptime"])
+            attr["mtime"] = to_int(info["user_ptime"])
         elif "ptime" in info:
-            attr["mtime"] = int(info["ptime"])
+            attr["mtime"] = to_int(info["ptime"])
     else:
         if "pickcode" in attr:
             attr["pick_code"] = attr["pickcode"]
@@ -508,23 +528,23 @@ def normalize_attr_app2(
             if "file_description" in info:
                 attr["desc"] = info["file_description"]
             if "file_tag" in info:
-                attr["file_type"] = int(info["file_tag"])
+                attr["file_type"] = to_int(info["file_tag"])
             if "music_cover" in info:
                 attr["cover"] = info["music_cover"]
         if "user_pptime" in info:
-            attr["ctime"] = attr["user_ptime"] = int(info["user_pptime"])
+            attr["ctime"] = attr["user_ptime"] = to_int(info["user_pptime"])
         elif "pptime" in info:
-            attr["ctime"] = attr["user_ptime"] = int(info["pptime"])
+            attr["ctime"] = attr["user_ptime"] = to_int(info["pptime"])
         if "user_ptime" in info:
-            attr["mtime"] = attr["user_utime"] = int(info["user_ptime"])
+            attr["mtime"] = attr["user_utime"] = to_int(info["user_ptime"])
         elif "ptime" in info:
-            attr["mtime"] = attr["user_utime"] = int(info["ptime"])
+            attr["mtime"] = attr["user_utime"] = to_int(info["ptime"])
         if "user_utime" in info:
-            attr["utime"] = int(info["user_utime"])
+            attr["utime"] = to_int(info["user_utime"])
         elif "utime" in info:
-            attr["utime"] = int(info["utime"])
+            attr["utime"] = to_int(info["utime"])
         if "real_user_ptime" in info:
-            attr["time"] = try_parse_int(info["real_user_ptime"])
+            attr["time"] = to_int(info["real_user_ptime"])
         attr["ico"] = info.get("ico", "folder" if attr["is_dir"] else "")
         if "fl" in info:
             attr["labels"] = info["fl"]
@@ -566,7 +586,7 @@ def normalize_attr_app2(
             "video_img_url", 
         ):
             if name in info:
-                attr[name] = try_parse_int(info[name])
+                attr[name] = to_int(info[name])
         if "is_mark" in attr:
             attr["star"] = attr["is_mark"]
     if is_dir:
@@ -596,6 +616,7 @@ def normalize_attr(
     /, 
     simple: bool = False, 
     keep_raw: bool = False, 
+    parse_int: bool = True, 
     default: None | Mapping[str, Any] | Iterable[tuple[str, Any]] = None, 
 ) -> dict[str, Any]:
     """翻译获取自罗列目录、搜索、获取文件信息等接口的数据，使之便于阅读
@@ -603,6 +624,7 @@ def normalize_attr(
     :param info: 原始数据
     :param simple: 只提取少量必要字段 "is_dir", "id", "parent_id", "name", "sha1", "size", "pickcode", "is_collect", "ctime", "mtime"
     :param keep_raw: 是否保留原始数据，如果为 True，则保存到 "raw" 字段
+    :param parse_int: 是否尝试将字符串转换为整数
     :param default: 一些预设值，可被覆盖
 
     :return: 翻译后的 dict 类型数据
@@ -613,7 +635,7 @@ def normalize_attr(
         call = normalize_attr_app2
     else:
         call = normalize_attr_web
-    return call(info, simple=simple, keep_raw=keep_raw, default=default)
+    return call(info, simple=simple, keep_raw=keep_raw, parse_int=parse_int, default=default)
 
 
 def normalize_attr_simple(

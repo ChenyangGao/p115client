@@ -95,7 +95,7 @@ class DavPathBase:
         with self.provider._remove_lock:
             while True:
                 try:
-                    check_response(self.client.fs_delete_app(self.id))
+                    check_response(self.client.fs_delete(self.id))
                     break
                 except P115BusyOSError:
                     pass

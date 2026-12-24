@@ -27,8 +27,10 @@ from ..client import check_response, P115Client
 from ..exception import throw, P115BusyOSError
 from ..type import P115URL, IdToDirnodeProxy
 from ..tool import get_attr, get_ancestors, iterdir, normalize_attr_simple
-from ..util import call_with_lock
+from ..util import call_with_lock, share_extract_payload
 from .fs_base import IDOrPathType, P115PathBase, P115FileSystemBase, AncestorDict
+from .fs_share import P115ShareFileSystem
+from .fs_zip import P115ZipFileSystem
 
 
 class P115Path(P115PathBase):
@@ -314,6 +316,27 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
         super().__init__(client, refresh=refresh, id_to_readdir=id_to_readdir, id_to_dirnode=id_to_dirnode)
         self._fs_lock = Lock()
         self._fs_alock = AsyncLock()
+        self._d_fs: dict[int | str, P115ZipFileSystem | P115ShareFileSystem] = {}
+
+    @overload
+    def __call__(self, id: int, /, **kwds) -> P115ZipFileSystem:
+        ...
+    @overload
+    def __call__(self, id: str, /, **kwds) -> P115ShareFileSystem:
+        ...
+    def __call__(self, id: int | str, /, **kwds) -> P115ZipFileSystem | P115ShareFileSystem:
+        fs_class: Any = P115ZipFileSystem if isinstance(id, int) else P115ShareFileSystem
+        if kwds:
+            return fs_class(self.client, id, **kwds)
+        if isinstance(id, int):
+            key: int | str = id
+        else:
+            key = share_extract_payload(id)["share_code"]
+        try:
+            fs = self._d_fs[key]
+        except KeyError:
+            fs = self._d_fs[key] = fs_class(self.client, id, **kwds)
+        return fs
 
     @overload
     def _get_attr_by_id(
@@ -816,7 +839,7 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
             while True:
                 resp = yield call_with_lock(
                     lock, 
-                    self.client.fs_delete_app, 
+                    self.client.fs_delete, 
                     fid, 
                     async_=async_, 
                     **request_kwargs, 

@@ -22,12 +22,6 @@ from typing import Never
 from errno2 import errno, errno2error as _errno2error
 
 
-warnings.filterwarnings("always", category=UserWarning)
-setattr(warnings, "formatwarning", lambda message, category, filename, lineno, line=None, _getid=count(1).__next__:
-    f"\r\x1b[K\x1b[1;31;43m{category.__qualname__}\x1b[0m(\x1b[32m{_getid()}\x1b[0m) @ \x1b[3;4;34m{filename}\x1b[0m:\x1b[36m{lineno}\x1b[0m \x1b[5;31m➜\x1b[0m \x1b[1m{message}\x1b[0m\n"
-)
-
-
 class P115Error(Exception):
     """本模块的最基础异常类
     """
@@ -36,6 +30,15 @@ class P115Error(Exception):
 class P115Warning(P115Error, UserWarning):
     """本模块的最基础警示类
     """
+
+
+warnings.filterwarnings("always", category=P115Warning)
+_formatwarning = warnings.formatwarning
+setattr(warnings, "formatwarning", lambda message, category, filename, lineno, line=None, _getid=count(1).__next__:
+    f"\r\x1b[K\x1b[1;31;43m{category.__qualname__}\x1b[0m(\x1b[32m{_getid()}\x1b[0m) @ \x1b[3;4;34m{filename}\x1b[0m:\x1b[36m{lineno}\x1b[0m \x1b[5;31m➜\x1b[0m \x1b[1m{message}\x1b[0m\n"
+    if issubclass(category, P115Warning) else
+    _formatwarning(message, category, filename, lineno, line)
+)
 
 
 class P115OSError(P115Error, OSError):

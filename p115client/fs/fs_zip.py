@@ -40,13 +40,13 @@ class P115ZipFileSystem(P115FileSystemBase[P115ZipPath]):
         self, 
         /, 
         client: str | PathLike | P115Client, 
-        pickcode: str, 
+        pickcode: str | int, 
         refresh: bool = False, 
         id_to_readdir: None | int | dict[int, dict[int, MutableMapping]] = None, 
         id_to_dirnode: None | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     ):
         super().__init__(client, refresh=refresh, id_to_readdir=id_to_readdir, id_to_dirnode=id_to_dirnode)
-        self.pickcode = pickcode
+        self.pickcode = self.client.to_pickcode(pickcode)
         self._path_to_id: dict[str, int] = {"/": 0}
         self._id_to_path: dict[int, str] = {0: "/"}
         self._load_lock = Lock()

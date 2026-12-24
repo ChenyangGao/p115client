@@ -14,7 +14,7 @@ __doc__ = "这个模块提供了一些工具函数，且不依赖于 p115client.
 from asyncio import sleep as async_sleep
 from collections import UserDict
 from collections.abc import (
-    Callable, Container, Coroutine, Mapping, MutableMapping, Sequence, 
+    Callable, Coroutine, Mapping, MutableMapping, Sequence, 
 )
 from contextlib import (
     contextmanager, asynccontextmanager, suppress, AbstractAsyncContextManager, 
@@ -49,7 +49,7 @@ from .const import _CACHE_DIR, SSOENT_TO_APP, ACTUAL_TYPE_TO_SUFFIXES, ID_TO_DIR
 
 
 URL_PATH_TRANSTAB: Final = {b: f"%{b:X}" for b in b"?#"}
-CRE_SHARE_LINK_search: Final = re_compile(r"(?:^|(?<=/))(?P<share_code>[a-z0-9]+)((?:[+-:]|\?(?:password|receive_code|code)=|\?)(?P<receive_code>[a-z0-9]{4})(?!==))?$").search
+CRE_SHARE_LINK_search: Final = re_compile(r"(?:^|(?<=/))(?P<share_code>[a-z0-9]+)((?:[ :+-~_/.,]|\?(?:password|receive_code|code)=|\?)(?P<receive_code>[a-z0-9]{4})(?!==))?$").search
 CRE_ERR_JPG_search: Final = re_compile(r"/err/([0-9]+).jpg$").search
 
 
@@ -199,7 +199,9 @@ def complete_url(
     base_url: str | Callable[[], str] = "", 
     app: str | Callable[[], str] = "", 
     version: str = "", 
-    force_app: bool | Container[str] = False, 
+    force_app: bool = False, 
+    without_os_app: bool = False, 
+    without_mini_app: bool = False, 
     domain: str | Callable[[], str] = "", 
     query: str | Mapping[str, Any] | Sequence[tuple[str, Any]] = (), 
 ) -> str:
@@ -209,7 +211,9 @@ def complete_url(
     :param base_url: 请求基地址，例如 "https://webapi.115.com"
     :param app: 使用此设备 app 的接口
     :param version: 接口版本，会作为 ``path`` 的前缀
-    :param force_app: 如果为 False（默认），则会对某些不在接受范围内的 `app` 改用可接受的值，如果为 True 则保持原样（传什么就用什么），如果为容器，则此容器内的 ``app`` 也会被采用
+    :param force_app: 【优先级较高】如果为 True，则传 ``app`` 什么就用什么，否则会将一些往往不可用的替换为 "android"
+    :param without_os_app: 【优先级较低】是否不允许 "os_" 开头的 ``app``
+    :param without_mini_app: 【优先级较低】是否不允许 "mini" 结尾的 ``app``
     :param domain: 域，如果 `base_url` 为空，那么 `base_url` 会被处理为 f"http://{domain}.115.com"
     :param query: 其它查询参数
 
@@ -254,11 +258,6 @@ def complete_url(
         if query:
             url += "?" + query
         return url
-    if app.startswith("="):
-        force_app = True
-        app = app[1:]
-    elif isinstance(force_app, Container):
-        force_app = app in force_app
     if path and not path.startswith("/"):
         path = "/" + path
     if base_url:
@@ -279,16 +278,28 @@ def complete_url(
     if app and not path.startswith("/open/"):
         if not force_app:
             if app in (
-                "ios", "115ios", "115ipad", "android", "115android", 
-                "harmony", "os_windows", "os_mac", "os_linux", 
-                # NOTE: 这几个值偶尔可用
-                # "wechatmini", "alipaymini", 
-                # NOTE: 这几个值往往不可用
-                # "ipad", "qandroid", "qios", "qipad", "qharmony", "tv", "apple_tv", 
+                # NOTE: 这几个值一定可用
+                "android", "115android", "ios", "115ios", "115ipad", "harmony", 
+                # NOTE: 这几个值往往可用
+                # "os_windows", "os_mac", "os_linux", 
+                # NOTE: 这几个值常常可用
+                # "alipaymini", "wechatmini", 
+                # NOTE: 这几个值基本不可用
+                # "ipad", "qandroid", "qios", "qipad", "qharmony", "os_harmony", "tv", "apple_tv", 
                 # NOTE: 这几个值一定不可用
                 # "web", "desktop", "chrome", 
             ):
                 pass
+            elif app.startswith("os_"):
+                if without_os_app:
+                    app = "android"
+                elif app not in ("os_windows", "os_mac", "os_linux"):
+                    app = "os_windows"
+            elif app.endswith("mini"):
+                if without_mini_app:
+                    app = "android"
+                elif app not in ("alipaymini", "wechatmini"):
+                    app = "wechatmini"
             elif app.endswith("ios"):
                 app = "ios"
             elif app.endswith("ipad"):
@@ -428,7 +439,7 @@ def share_extract_payload(link: str, /) -> SharePayload:
         - `/{share_code}-{receive_code}/`
         - `#{share_code}-{receive_code}#`
     """
-    link = link.strip("/#")
+    link = link.strip(":/#?&=")
     if link.isalnum():
         return SharePayload(share_code=link, receive_code="")
     elif m := CRE_SHARE_LINK_search(link):

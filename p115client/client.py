@@ -360,13 +360,12 @@ def check_response(resp: dict | Awaitable[dict], /) -> dict | Coroutine[Any, Any
                 case 990003:
                     raise P115OperationalError(errno.EIO, resp)
                 # {"state": false, "errno": 990005, "error": "你的账号有类似任务正在处理，请稍后再试！"}
-                case 990005:
-                    throw(errno.EBUSY, resp)
                 # {"state": false, "errno": 990009, "error": "删除[...]操作尚未执行完成，请稍后再试！"}
                 # {"state": false, "errno": 990009, "error": "还原[...]操作尚未执行完成，请稍后再试！"}
                 # {"state": false, "errno": 990009, "error": "复制[...]操作尚未执行完成，请稍后再试！"}
-                # {"state": false, "errno": 990019, "error": "移动[...]操作尚未执行完成，请稍后再试！"}
-                case 990009 | 990019:
+                # {"state": false, "errno": 990009, "error": "移动[...]操作尚未执行完成，请稍后再试！"}
+                # {"state": false, "errno": 990019, "error": "删除[...]操作尚未执行完成，请稍后再试！"}
+                case 990005 | 990009 | 990019:
                     throw(errno.EBUSY, resp)
                 # {"state": false, "errno": 990023, "error": "操作的文件(夹)数量超过5万个"}
                 case 990023:
@@ -3326,6 +3325,9 @@ class P115OpenClient(ClientRequestMixin):
         .. caution::
             ⚠️ 请不要并发执行，限制在 5 万个文件和目录以内
 
+        .. caution::
+            【删除】、【还原】和【永久删除】是互斥的，同时最多只允许执行一个操作
+
         :payload:
             - file_ids: int | str 💡 文件或目录的 id，多个用逗号 "," 隔开
         """
@@ -3454,7 +3456,7 @@ class P115OpenClient(ClientRequestMixin):
                 - 16: 字幕
                 - >= 17: 相当于 8
         """
-        api = complete_url("/open/ufile/files", base_url)
+        api = complete_url("/open/ufile/files", base_url, without_mini_app=True)
         if payload is None:
             return self.request(url=api, async_=async_, **request_kwargs)
         if isinstance(payload, (int, str)):
@@ -3977,7 +3979,7 @@ class P115OpenClient(ClientRequestMixin):
             需切换音轨时，在请求返回的播放地址中增加请求参数 ``&audio_track=${index}``，值就是接口响应中 ``multitrack_list`` 中某个成员的索引，从 0 开始计数
 
         .. note::
-            只支持视频，不然则会报错。取得的 m3u8 不锁 "user-agent" 且可无限次打开；取得的下载链接虽锁 "user-agent" 但可无限次打开
+            只支持视频，不然则会报错。取得的 m3u8 不锁 "user-agent" 且可无限次打开；取得的下载链接虽锁 "user-agent" 但可无限次打开，有效期 4 小时
 
         :payload:
             - pick_code: str 💡 文件提取码
@@ -8978,6 +8980,7 @@ class P115Client(P115OpenClient):
         strict: bool = True, 
         is_video: bool = False, 
         user_agent: None | str = None, 
+        share_code: str = "", 
         app: str = "os_windows", 
         *, 
         async_: Literal[False] = False, 
@@ -8992,6 +8995,7 @@ class P115Client(P115OpenClient):
         strict: bool = True, 
         is_video: bool = False, 
         user_agent: None | str = None, 
+        share_code: str = "", 
         app: str = "os_windows", 
         *, 
         async_: Literal[True], 
@@ -9005,6 +9009,7 @@ class P115Client(P115OpenClient):
         strict: bool = True, 
         is_video: bool = False, 
         user_agent: None | str = None, 
+        share_code: str = "", 
         app: str = "os_windows", 
         *, 
         async_: Literal[False, True] = False, 
@@ -9027,6 +9032,7 @@ class P115Client(P115OpenClient):
         :param strict: 如果为 True，当目标是目录时，会抛出 IsADirectoryError 异常
         :param is_video: 是否视为视频，若是会调用专门接口
         :param user_agent: 如果不为 None，则作为请求头 "user-agent" 的值
+        :param share_code: 分享码、分享口令或者分享链接
         :param app: 使用此设备的接口
         :param async_: 是否异步
         :param request_kwargs: 其余请求参数
@@ -9039,6 +9045,16 @@ class P115Client(P115OpenClient):
                 strict=strict, 
                 is_video=is_video, 
                 user_agent=user_agent, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+        elif share_code:
+            return self.share_download_url(
+                self.to_id(pickcode), 
+                share_code, 
+                strict=strict, 
+                user_agent=user_agent, 
+                app=app, 
                 async_=async_, 
                 **request_kwargs, 
             )
@@ -9757,6 +9773,7 @@ class P115Client(P115OpenClient):
         .. note::
             ``method="POST"`` 时，有以下几点特性：
 
+            - 一次最多提交 50 条
             - 不限大小，但不能下载已删除的
             - 似乎不支持 ``local`` 查询参数
             - 当传递单个提取码时，提取码可以自由地从 id 生成，不需要和实际的一致
@@ -10109,7 +10126,7 @@ class P115Client(P115OpenClient):
     def extract_download_url(
         self, 
         /, 
-        pickcode: str, 
+        pickcode: str | int, 
         path: str, 
         user_agent: None | str = None, 
         app: str = "android", 
@@ -10122,7 +10139,7 @@ class P115Client(P115OpenClient):
     def extract_download_url(
         self, 
         /, 
-        pickcode: str, 
+        pickcode: str | int, 
         path: str, 
         user_agent: None | str = None, 
         app: str = "android", 
@@ -10134,7 +10151,7 @@ class P115Client(P115OpenClient):
     def extract_download_url(
         self, 
         /, 
-        pickcode: str, 
+        pickcode: str | int, 
         path: str, 
         user_agent: None | str = None, 
         app: str = "android", 
@@ -10152,6 +10169,7 @@ class P115Client(P115OpenClient):
 
         :return: 下载链接
         """
+        pickcode = self.to_pickcode(pickcode)
         path = path.rstrip("/")
         def gen_step():
             payload = {"pick_code": pickcode, "full_name": path.lstrip("/")}
@@ -10317,7 +10335,7 @@ class P115Client(P115OpenClient):
     def extract_file(
         self, 
         /, 
-        pickcode: str, 
+        pickcode: str | int, 
         files: str | Iterable[str] = "", 
         dirs: str | Iterable[str] = "", 
         dirname: str = "", 
@@ -10332,7 +10350,7 @@ class P115Client(P115OpenClient):
     def extract_file(
         self, 
         /, 
-        pickcode: str, 
+        pickcode: str | int, 
         files: str | Iterable[str] = "", 
         dirs: str | Iterable[str] = "", 
         dirname: str = "", 
@@ -10346,7 +10364,7 @@ class P115Client(P115OpenClient):
     def extract_file(
         self, 
         /, 
-        pickcode: str, 
+        pickcode: str | int, 
         files: str | Iterable[str] = "", 
         dirs: str | Iterable[str] = "", 
         dirname: str = "", 
@@ -10431,6 +10449,7 @@ class P115Client(P115OpenClient):
 
         :return: 接口响应，会返回一个 "extract_id"，需要你去轮询获取进度
         """
+        pickcode = self.to_pickcode(pickcode)
         if app in ("", "web", "desktop", "aps"):
             extract_add_file: Callable = self.extract_add_file
         else:
@@ -10713,6 +10732,12 @@ class P115Client(P115OpenClient):
         elif isinstance(payload, int):
             payload = {"pick_code": self.to_pickcode(payload)}
         payload = {"paths": "文件", "page_count": 999, "next_marker": "", "file_name": "", **payload}
+        def parse(_, content: bytes, /) -> dict:
+            json = json_maybe_decrypt_loads(content)
+            if json["state"] and not json["data"]["list"] and not payload["file_name"] and not payload["next_marker"]:
+                json["state"] = False
+            return json
+        request_kwargs.setdefault("parse", parse)
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
@@ -10766,13 +10791,19 @@ class P115Client(P115OpenClient):
         elif isinstance(payload, int):
             payload = {"pick_code": self.to_pickcode(payload)}
         payload = {"paths": "文件", "page_count": 999, "next_marker": "", "file_name": "", **payload}
+        def parse(_, content: bytes, /) -> dict:
+            json = json_maybe_decrypt_loads(content)
+            if json["state"] and not json["data"]["list"] and not payload["file_name"] and not payload["next_marker"]:
+                json["state"] = False
+            return json
+        request_kwargs.setdefault("parse", parse)
         return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
     def extract_list(
         self, 
         /, 
-        pickcode: str, 
+        pickcode: str | int, 
         path: str = "", 
         next_marker: str = "", 
         page_count: int = 999, 
@@ -10786,7 +10817,7 @@ class P115Client(P115OpenClient):
     def extract_list(
         self, 
         /, 
-        pickcode: str, 
+        pickcode: str | int, 
         path: str = "", 
         next_marker: str = "", 
         page_count: int = 999, 
@@ -10799,7 +10830,7 @@ class P115Client(P115OpenClient):
     def extract_list(
         self, 
         /, 
-        pickcode: str, 
+        pickcode: str | int, 
         path: str = "", 
         next_marker: str = "", 
         page_count: int = 999, 
@@ -10820,6 +10851,7 @@ class P115Client(P115OpenClient):
 
         :return: 接口响应
         """
+        pickcode = self.to_pickcode(pickcode)
         if not 1 <= page_count <= 999:
             page_count = 999
         payload = {
@@ -11297,6 +11329,9 @@ class P115Client(P115OpenClient):
         .. note::
             更多的 sha1 意味着更久的等待时间，尽量限制在 10,000 以下，推荐值 1,000
 
+        .. caution::
+            如果同一个 sha1 有多个文件，只会返回其中之一，且只能返回未被删除的文件
+
         :payload:
             - sha1s: str 💡 文件的 SHA1 摘要值，多个用逗号 "," 隔开
             - sha1s[]: str
@@ -11687,6 +11722,16 @@ class P115Client(P115OpenClient):
 
         POST https://webapi.115.com/files/copy
 
+        .. tip::
+            要判断当前是否繁忙，只需要随便复制一个不存在的 id
+
+            .. code::
+
+                # NOTE: web 端检查复制是否繁忙
+                is_busy = client.fs_copy(1, 0).get("errno") == 990009
+                # NOTE: 客户端检查复制是否繁忙
+                is_busy = client.fs_copy_app(1, 0).get("errno") == 990019
+
         .. caution::
             ⚠️ 请不要并发执行，限制在 5 万个文件和目录以内
 
@@ -11981,11 +12026,23 @@ class P115Client(P115OpenClient):
 
         POST https://webapi.115.com/rb/delete
 
-        .. caution::
-            ⚠️ 请不要并发执行，但似乎不限制文件数
+        .. tip::
+            要判断当前是否繁忙，只需要随便删除一个不存在的 id
+
+            .. code::
+
+                # NOTE: web 端检查删除是否繁忙
+                is_busy = client.fs_delete(0).get("errno") == 990009
+                is_busy = client.recyclebin_revert(1).get("errno") == 990009
+                # NOTE: 客户端检查删除是否繁忙
+                is_busy = client.fs_delete_app(0).get("errno") == 990019
+                is_busy = client.recyclebin_revert_app(1).get("errno") == 990019
 
         .. caution::
-            删除和（从回收站）还原是互斥的，同时最多只允许执行一个操作
+            ⚠️ 请不要并发执行，但似乎不限制文件数，建议使用
+
+        .. caution::
+            【删除】、【还原】和【永久删除】是互斥的，同时最多只允许执行一个操作
 
         :payload:
             - fid: int | str 💡 文件或目录的 id，多个用逗号 "," 隔开
@@ -12047,7 +12104,7 @@ class P115Client(P115OpenClient):
             ⚠️ 请不要并发执行，限制在 5 万个文件和目录以内
 
         .. caution::
-            删除和（从回收站）还原是互斥的，同时最多只允许执行一个操作
+            【删除】、【还原】和【永久删除】是互斥的，同时最多只允许执行一个操作
 
         .. caution::
             有超过 5 万个文件和文件夹时，不能直接执行删除。如果删除的只是文件，那么在接口响应时，涉及的文件，已经删除完毕；但如果是目录，那么接口响应时，后台可能还在执行，而删除是不可并发的，因此下一个删除任务执行失败时，只需要反复重试即可
@@ -13527,7 +13584,7 @@ class P115Client(P115OpenClient):
                 - 16: 字幕
                 - >= 17: 相当于 8
         """
-        api = complete_url("/files", base_url=base_url, app=app, force_app=("wechatmini", "alipaymini"))
+        api = complete_url("/files", base_url=base_url, app=app, without_os_app=True)
         if payload is None:
             return self.request(url=api, async_=async_, **request_kwargs)
         if isinstance(payload, (int, str)):
@@ -13664,7 +13721,7 @@ class P115Client(P115OpenClient):
                 - 16: 字幕
                 - >= 17: 相当于 8
         """
-        api = complete_url("/files/update", base_url=base_url, app=app, force_app=("wechatmini", "alipaymini"))
+        api = complete_url("/files/update", base_url=base_url, app=app, without_os_app=True)
         if payload is None:
             return self.request(url=api, async_=async_, **request_kwargs)
         if isinstance(payload, (int, str)):
@@ -13939,7 +13996,7 @@ class P115Client(P115OpenClient):
                 - 创建时间："user_ptime"
                 - 上一次打开时间："user_otime"
         """
-        api = complete_url("/files/imglist", base_url=base_url, app=app)
+        api = complete_url("/files/imglist", base_url=base_url, app=app, without_os_app=True)
         if payload is None:
             return self.request(url=api, async_=async_, **request_kwargs)
         if isinstance(payload, (int, str)):
@@ -14134,7 +14191,7 @@ class P115Client(P115OpenClient):
                 - 15: 图片+视频，相当于 2、4
                 - >= 16: 相当于 8
         """
-        api = complete_url("/files/medialist", base_url=base_url, app=app)
+        api = complete_url("/files/medialist", base_url=base_url, app=app, without_os_app=True)
         if payload is None:
             return self.request(url=api, async_=async_, **request_kwargs)
         if isinstance(payload, (int, str)):
@@ -14196,7 +14253,7 @@ class P115Client(P115OpenClient):
             - show_play_long: 0 | 1 = <default> 💡 文件名称显示时长
             - ...
         """
-        api = complete_url("/files/update", base_url=base_url, app=app)
+        api = complete_url("/files/update", base_url=base_url, app=app, without_os_app=True)
         if isinstance(payload, (int, str)):
             payload = {"file_id": payload}
         elif isinstance(payload, tuple):
@@ -14255,7 +14312,7 @@ class P115Client(P115OpenClient):
             - show_play_long: 0 | 1 = <default> 💡 文件名称显示时长
             - ...
         """
-        api = complete_url("/files", base_url=base_url, app=app)
+        api = complete_url("/files", base_url=base_url, app=app, without_os_app=True)
         if isinstance(payload, (int, str)):
             payload = {"file_id": payload}
         elif isinstance(payload, tuple):
@@ -14307,10 +14364,12 @@ class P115Client(P115OpenClient):
             - user_id: int | str = <default> 💡 用户 id，不必是自己 🤪
             - ...
         """
-        api = complete_url("/folder/update", base_url=base_url, app=app, force_app=("wechatmini", "alipaymini"))
+        api = complete_url("/folder/update", base_url=base_url, app=app)
         if not isinstance(payload, dict):
             payload = {"p_id": payload}
         payload = {"limit": 1150, "offset": 0, "p_id": 0, "user_id": self.user_id, **payload}
+        if "cid" in payload:
+            payload.setdefault("p_id", payload["cid"])
         def parse(_, content: bytes, /) -> dict:
             json = json_maybe_decrypt_loads(content)
             if data := json.get("path"):
@@ -14366,10 +14425,12 @@ class P115Client(P115OpenClient):
             - aid: int = 1
             - ...
         """
-        api = complete_url("/folder", base_url=base_url, app=app, force_app=("wechatmini", "alipaymini"))
+        api = complete_url("/folder", base_url=base_url, app=app)
         if not isinstance(payload, dict):
             payload = {"p_id": payload}
         payload = {"aid": 1, "limit": 1150, "offset": 0, "p_id": 0, "user_id": self.user_id, **payload}
+        if "cid" in payload:
+            payload.setdefault("p_id", payload["cid"])
         def parse(_, content: bytes, /) -> dict:
             json = json_maybe_decrypt_loads(content)
             if data := json.get("path"):
@@ -16972,6 +17033,16 @@ class P115Client(P115OpenClient):
         """移动文件或目录
 
         POST https://webapi.115.com/files/move
+
+        .. tip::
+            要判断当前是否繁忙，只需要随便移动一个不存在的 id
+
+            .. code::
+
+                # NOTE: web 端检查移动是否繁忙
+                is_busy = client.fs_move(1, 0).get("errno") == 990009
+                # NOTE: 客户端检查移动是否繁忙
+                is_busy = client.fs_move_app(1, 0).get("errno") == 990019
 
         .. caution::
             ⚠️ 请不要并发执行，限制在 5 万个文件和目录以内
@@ -21470,7 +21541,7 @@ class P115Client(P115OpenClient):
         POST https://proapi.115.com/{app}/2.0/video/play
 
         .. note::
-            只支持视频，不然则会报错。取得的 m3u8 不锁 "user-agent" 且可无限次打开；取得的下载链接虽锁 "user-agent" 但可无限次打开
+            只支持视频，不然则会报错。取得的 m3u8 不锁 "user-agent" 且可无限次打开；取得的下载链接虽锁 "user-agent" 但可无限次打开，有效期 4 小时
 
         :payload:
             - pickcode: str 💡 提取码
@@ -22295,7 +22366,7 @@ class P115Client(P115OpenClient):
             - offset: int = 0
             - date: str = <default>      💡 日期，格式为 'YYYY-MM-DD'，指定拉取这一天的数据
         """
-        api = complete_url("/behavior/detail", base_url=base_url, app=app, force_app=("wechatmini", "alipaymini"))
+        api = complete_url("/behavior/detail", base_url=base_url, app=app, without_os_app=True)
         if isinstance(payload, str):
             payload = {"type": payload}
         payload = {"limit": 1_000, "offset": 0, **payload}
@@ -34522,7 +34593,7 @@ class P115Client(P115OpenClient):
     @overload
     def usershare_download_url(
         self, 
-        pickcode: str, 
+        pickcode: str | int, 
         /, 
         share_id: int | str, 
         strict: bool = True, 
@@ -34536,7 +34607,7 @@ class P115Client(P115OpenClient):
     @overload
     def usershare_download_url(
         self, 
-        pickcode: str, 
+        pickcode: str | int, 
         /, 
         share_id: int | str, 
         strict: bool = True, 
@@ -34549,7 +34620,7 @@ class P115Client(P115OpenClient):
         ...
     def usershare_download_url(
         self, 
-        pickcode: str, 
+        pickcode: str | int, 
         /, 
         share_id: int | str, 
         strict: bool = True, 
@@ -34582,6 +34653,7 @@ class P115Client(P115OpenClient):
 
         :return: 下载链接
         """
+        pickcode = self.to_pickcode(pickcode)
         def gen_step():
             payload = {"share_id": share_id, "pick_code": pickcode}
             if app in ("web", "desktop"):

@@ -131,8 +131,9 @@ class P115ShareFileSystem(P115FileSystemBase):
         id_to_dirnode: None | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None
     ):
         super().__init__(client, refresh=refresh, id_to_readdir=id_to_readdir, id_to_dirnode=id_to_dirnode)
-        self.share_code = share_code
-        self.receive_code = receive_code or ""
+        payload = share_extract_payload(share_code)
+        self.share_code = payload["share_code"]
+        self.receive_code = receive_code or payload.get("receive_code", "")
 
     @classmethod
     def from_url(

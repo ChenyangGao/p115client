@@ -4,16 +4,22 @@
 __all__ = ["P115Clouddownload", "P115ClouddownloadClearEnum"]
 
 from asyncio import run
+from base64 import b32decode
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Iterator, Mapping
 from enum import Enum
 from hashlib import sha1
 from os import PathLike
 from typing import cast, overload, Any, Literal, Self
 
+from errno2 import errno
 from iterutils import collect, run_gen_step, run_gen_step_iter, YieldFrom
+from p115pickcode import is_valid_pickcode, to_id
 
 from ..client import check_response, P115Client
+from ..exception import throw
 from ..fs import P115Path
+from ..tool import get_pic_url, get_url, get_attr
+from ..util import is_valid_id, is_valid_sha1, load_final_image
 
 
 List = list
@@ -993,59 +999,194 @@ class P115Clouddownload:
             - bytes: 种子的二进制数据（如果种子从未被人上传过 115，就会先被上传）
             - str:
                 - 磁力链接
+                - HTTP 下载链接
                 - 种子文件的 sha1，但要求这个种子曾被人上传到 115
+                - id 或者 pickcode
 
         :param async_: 是否异步
         :param request_kwargs: 其它请求参数
 
         :return: 接口响应
         """
+        client = self.client
         def gen_step():
+            nonlocal torrent_or_magnet_or_sha1_or_fid
             torrent = b""
             sha = ""
-            if isinstance(torrent_or_magnet_or_sha1_or_fid, int):
-                resp = yield self.client.fs_file_skim(
-                    torrent_or_magnet_or_sha1_or_fid, 
-                    async_=async_, 
-                    **request_kwargs, 
-                )
-                sha = check_response(resp)["data"][0]["sha1"]
-            elif isinstance(torrent_or_magnet_or_sha1_or_fid, bytes):
-                torrent = torrent_or_magnet_or_sha1_or_fid
-            elif torrent_or_magnet_or_sha1_or_fid.startswith("magnet:"):
-                from magnet2torrent import Magnet2Torrent # type: ignore
+            if isinstance(torrent_or_magnet_or_sha1_or_fid, str):
+                s = torrent_or_magnet_or_sha1_or_fid
+                if is_valid_id(s):
+                    torrent_or_magnet_or_sha1_or_fid = int(s)
+                elif is_valid_pickcode(s):
+                    torrent_or_magnet_or_sha1_or_fid = to_id(s)
+                elif s.startswith(("magnet:", "urn:", "btih:", "btmh:")):
+                    link = s
+                    if not link.startswith("magnet:"):
+                        if not link.startswith("urn:"):
+                            link = "urn:" + link
+                        link = "magnet:?xt=" + link
 
-                m2t = Magnet2Torrent(torrent_or_magnet_or_sha1_or_fid)
-                if async_:
-                    _, torrent = yield m2t.retrieve_torrent()
+                    from magnet2torrent import Magnet2Torrent # type: ignore
+
+                    m2t = Magnet2Torrent(link)
+                    if async_:
+                        _, torrent = yield m2t.retrieve_torrent()
+                    else:
+                        _, torrent = run(m2t.retrieve_torrent())
+                elif s.startswith(("fhnimg_", "fhnfile_")):
+                    url = yield get_pic_url(client, s, select="life_v2", async_=async_)
+                    res = yield client.request(url, "HEAD", parse=..., async_=async_)
+                    sha = res.headers["x-oss-hash-value"]
+                elif s.startswith(("http://", "https://")):
+                    torrent = yield client.request(s, parse=False, async_=async_)
+            if not torrent:
+                if isinstance(torrent_or_magnet_or_sha1_or_fid, int):
+                    resp = yield client.fs_file_skim(
+                        torrent_or_magnet_or_sha1_or_fid, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    )
+                    sha = check_response(resp)["data"][0]["sha1"]
+                elif isinstance(torrent_or_magnet_or_sha1_or_fid, bytes):
+                    torrent = torrent_or_magnet_or_sha1_or_fid
+                elif is_valid_sha1(torrent_or_magnet_or_sha1_or_fid):
+                    sha = torrent_or_magnet_or_sha1_or_fid
+                    if len(sha) == 32:
+                        sha = b32decode(sha).hex()
+                    sha = sha.upper()
                 else:
-                    _, torrent = run(m2t.retrieve_torrent())
-            else:
-                sha = torrent_or_magnet_or_sha1_or_fid.upper()
+                    raise ValueError(f"bad value: {torrent_or_magnet_or_sha1_or_fid!r}")
             if torrent:
                 sha = sha1(torrent).hexdigest().upper()
                 try:
-                    resp = yield self.client.clouddownload_torrent(
+                    resp = yield client.clouddownload_torrent(
                         sha, async_=async_, **request_kwargs)
                 except Exception:
                     name = f"{sha}.torrent"
-                    yield check_response(self.client.upload_file_sample(
+                    yield check_response(client.upload_file_sample(
                         torrent, 
                         pid="U_12_0", 
                         filename=name, 
                         async_=async_, 
                         **request_kwargs, 
                     ))
-                    resp = yield self.client.clouddownload_torrent(
+                    resp = yield client.clouddownload_torrent(
                         sha, async_=async_, **request_kwargs)
             elif sha:
-                resp = yield self.client.clouddownload_torrent(
+                resp = yield client.clouddownload_torrent(
                     sha, async_=async_, **request_kwargs)
             else:
                 raise ValueError("empty torrent file data")
             check_response(resp)
             resp["sha1"] = sha
             return resp
+        return run_gen_step(gen_step, async_)
+
+    @overload
+    def torrent_to_magnet(
+        self, 
+        torrent_or_magnet_or_sha1_or_fid: int | bytes | str, 
+        /, 
+        async_: Literal[False] = False, 
+        **request_kwargs, 
+    ) -> str:
+        ...
+    @overload
+    def torrent_to_magnet(
+        self, 
+        torrent_or_magnet_or_sha1_or_fid: int | bytes | str, 
+        /, 
+        async_: Literal[True], 
+        **request_kwargs, 
+    ) -> Coroutine[Any, Any, str]:
+        ...
+    def torrent_to_magnet(
+        self, 
+        torrent_or_magnet_or_sha1_or_fid: int | bytes | str, 
+        /, 
+        async_: Literal[False, True] = False, 
+        **request_kwargs, 
+    ) -> str | Coroutine[Any, Any, str]:
+        """获取种子的对应的磁力链接
+
+        .. tip::
+            如果直接添加种子，一次只能添加一个，如果想要批量添加，可以先将它们导出为磁力链接，然后作为链接批量添加
+
+        :param torrent_or_magnet_or_sha1_or_fid: BT 种子
+
+            - int: 种子文件在你的网盘上的文件 id
+            - bytes: 种子的二进制数据（如果种子从未被人上传过 115，就会先被上传）
+            - str:
+                - 磁力链接
+                - HTTP 下载链接
+                - 种子文件的 sha1，但要求这个种子曾被人上传到 115
+                - id 或者 pickcode
+
+        :param async_: 是否异步
+        :param request_kwargs: 其它请求参数
+
+        :return: 磁力链接
+        """
+        client = self.client
+        def gen_step():
+            nonlocal torrent_or_magnet_or_sha1_or_fid
+            torrent = b""
+            sha = ""
+            if isinstance(torrent_or_magnet_or_sha1_or_fid, str):
+                s = torrent_or_magnet_or_sha1_or_fid
+                if is_valid_id(s):
+                    torrent_or_magnet_or_sha1_or_fid = int(s)
+                elif is_valid_pickcode(s):
+                    torrent_or_magnet_or_sha1_or_fid = to_id(s)
+                elif s.startswith(("magnet:", "urn:", "btih:", "btmh:")):
+                    link = s
+                    if not link.startswith("magnet:"):
+                        if not link.startswith("urn:"):
+                            link = "urn:" + link
+                        link = "magnet:?xt=" + link
+                    return link
+                elif s.startswith(("fhnimg_", "fhnfile_")):
+                    url = yield get_pic_url(client, s, select="life_v2", async_=async_)
+                    torrent = yield client.request(url, parse=False, async_=async_)
+                elif s.startswith(("http://", "https://")):
+                    torrent = yield client.request(s, parse=False, async_=async_)
+            if not torrent:
+                if (isinstance(torrent_or_magnet_or_sha1_or_fid, str) and 
+                    is_valid_sha1(torrent_or_magnet_or_sha1_or_fid)
+                ):
+                    sha = torrent_or_magnet_or_sha1_or_fid
+                    if len(sha) == 32:
+                        sha = b32decode(sha).hex()
+                    url = yield get_pic_url(client, s, select="life_v2", async_=async_)
+                    r = yield load_final_image(url, async_=async_)
+                    if isinstance(r, int):
+                        if r == 404:
+                            throw(errno.ENOENT, {"state": False, "sha1": sha})
+                        resp = yield client.fs_shasearch(sha.upper(), async_=async_)
+                        check_response(resp)
+                        torrent_or_magnet_or_sha1_or_fid = int(resp["data"]["file_id"])
+                    else:
+                        url = r
+                        torrent = yield client.request(url, parse=False, async_=async_)
+                if isinstance(torrent_or_magnet_or_sha1_or_fid, int):
+                    fid = torrent_or_magnet_or_sha1_or_fid
+                    attr = yield get_attr(
+                        client, 
+                        fid, 
+                        skim=True, 
+                        async_=async_, 
+                        **request_kwargs, 
+                    )
+                    if attr["is_dir"]:
+                        throw(errno.EISDIR, attr)
+                    url = yield get_url(client, attr, async_=async_)
+                    torrent = yield client.open(url, parse=False, async_=async_)
+                elif isinstance(torrent_or_magnet_or_sha1_or_fid, bytes):
+                    torrent = torrent_or_magnet_or_sha1_or_fid
+                else:
+                    raise ValueError(f"bad value: {torrent_or_magnet_or_sha1_or_fid!r}")
+            from torrent_tool import torrent_to_magnet
+            return torrent_to_magnet(torrent)
         return run_gen_step(gen_step, async_)
 
     det = remove

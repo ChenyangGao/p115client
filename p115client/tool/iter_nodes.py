@@ -6,18 +6,19 @@ __all__ = [
     "iter_nodes_by_file_skim", "iter_nodes_by_supervision_list", "iter_nodes_by_label", 
     "iter_nodes_by_file", "iter_nodes_by_supervision", "iter_nodes_by_info", 
     "iter_nodes_by_update", "iter_nodes_by_event",  "iter_nodes_by_browse_event", 
-    "iter_nodes_by_star", "iter_nodes_by_downurl", 
+    "iter_nodes_by_star", "iter_nodes_by_downurl", "iter_id_by_sha1", 
 ]
 __doc__ = "这个模块提供了一些和罗列节点信息有关的函数"
 
 from asyncio import sleep as async_sleep
 from base64 import b85encode
+from collections import defaultdict
 from collections.abc import (
     AsyncIterable, AsyncIterator, Callable, Iterable, Iterator, 
     Mapping, MutableMapping, Sequence, 
 )
 from functools import partial
-from itertools import batched, filterfalse
+from itertools import count, batched, filterfalse
 from os import process_cpu_count, PathLike
 from operator import itemgetter
 from time import sleep, time
@@ -27,6 +28,8 @@ from uuid import uuid4
 from warnings import warn
 
 from concurrenttools import conmap, iter_page, iter_page_multi
+from dicttools import get_first
+from errno2 import errno
 from http_response import get_status_code, is_timeouterror
 from iterutils import (
     chunked, as_gen_step, chain_from_iterable, run_gen_step_iter, with_iter_next, 
@@ -36,7 +39,7 @@ from p115pickcode import to_id
 
 from ..client import check_response, json_maybe_decrypt_parse, P115Client, P115OpenClient
 from ..const import ID_TO_DIRNODE_CACHE
-from ..exception import P115Warning
+from ..exception import throw, P115Warning
 from ..util import posix_escape_name, id_to_dirnode_set
 from .attr import (
     normalize_attr, normalize_attr_simple, _get_id, _get_pickcode, 
@@ -47,7 +50,7 @@ from .fs_files import fs_files_iter
 from .life import iter_life_behavior_once, life_show
 
 
-# TODO: 允许指定终点 offset，在此 offset 之后的数据不会被罗列
+# TODO: 允许指定终点 offset，在此 offset 之后的数据不会被罗列，因此在执行时当终点快到达时，page_size 也要做出相应调整，避免多取
 @overload
 def iter_fs_nodes(
     client: str | PathLike | P115Client | P115OpenClient, 
@@ -56,8 +59,10 @@ def iter_fs_nodes(
     first_page_size: int = 0, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    app_api_suffix: Literal[1, 2, 3] = 1, 
     use_media_api: bool = False, 
-    raise_for_changed_count: bool = False, 
+    use_folder_api: bool = False, 
+    raise_for_change: bool = True, 
     ensure_file: None | bool = None, 
     hold_top: bool = True, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -77,8 +82,10 @@ def iter_fs_nodes(
     first_page_size: int = 0, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    app_api_suffix: Literal[1, 2, 3] = 1, 
     use_media_api: bool = False, 
-    raise_for_changed_count: bool = False, 
+    use_folder_api: bool = False, 
+    raise_for_change: bool = True, 
     ensure_file: None | bool = None, 
     hold_top: bool = True, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -97,8 +104,10 @@ def iter_fs_nodes(
     first_page_size: int = 0, 
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    app_api_suffix: Literal[1, 2, 3] = 1, 
     use_media_api: bool = False, 
-    raise_for_changed_count: bool = False, 
+    use_folder_api: bool = False, 
+    raise_for_change: bool = True, 
     ensure_file: None | bool = None, 
     hold_top: bool = True, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -148,8 +157,10 @@ def iter_fs_nodes(
     :param first_page_size: 首次拉取的分页大小，如果 <= 0，则和 `page_size` 相同
     :param normalize_attr: 把数据进行转换处理，使之便于阅读
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
-    :param use_media_api: 是否使用 ``P115Client.fs_files_media`` 接口
-    :param raise_for_changed_count: 分批拉取时，发现总数发生变化后，是否报错
+    :param app_api_suffix: 当 ``app`` 不是 web 端且 ``use_media_api=False``时，调用 ``getattr(client, "fs_files_app" + str(app_api_suffix))``
+    :param use_media_api: 是否使用 ``P115Client.fs_files_media`` 接口，仅限桌面和客户端
+    :param use_folder_api: 是否使用 ``P115Client.fs_folder_app`` 接口，优先级低于 ``use_media_api``，仅限客户端
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param ensure_file: 是否确保为文件
 
         - True: 必须是文件
@@ -204,6 +215,17 @@ def iter_fs_nodes(
             escape = posix_escape_name
     escape = cast(None | Callable[[str], str], escape)
     hold_top = hold_top and app != "label"
+    counter: dict = defaultdict(int)
+    get_next_num = count(1).__next__
+    def check_dup(info: dict, /):
+        fid = get_first(info, "fid", "cid", "file_id", "category_id")
+        cnt = counter[fid] = counter[fid] + 1
+        if cnt > 1:
+            message = f"{get_next_num()}: cid={payload["cid"]} found duplicate data during iteration: {cnt}× id={fid} => {info!r}"
+            if raise_for_change:
+                throw(errno.EBUSY, message)
+            else:
+                warn(message, category=P115Warning)
     def gen_step():
         top_id = int(payload.get("cid") or 0)
         with with_iter_next(fs_files_iter(
@@ -212,8 +234,10 @@ def iter_fs_nodes(
             page_size=page_size, 
             first_page_size=first_page_size, 
             app=app, 
+            app_api_suffix=app_api_suffix, 
             use_media_api=use_media_api, 
-            raise_for_changed_count=raise_for_changed_count, 
+            use_folder_api=use_folder_api, 
+            raise_for_changed_count=raise_for_change, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             async_=async_, 
@@ -233,6 +257,7 @@ def iter_fs_nodes(
                         else:
                             topdir = top_path = "/"
                 for info in resp["data"]:
+                    check_dup(info)
                     if normalize_attr is None:
                         attr: Mapping | OverviewAttr = overview_attr(info)
                     else:
@@ -275,6 +300,7 @@ def iter_download_nodes(
     start_depth: int = 0, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_page: int = 0, 
     max_workers: None | int = 0, 
@@ -296,6 +322,7 @@ def iter_download_nodes(
     start_depth: int = 0, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_page: int = 0, 
     max_workers: None | int = 0, 
@@ -316,6 +343,7 @@ def iter_download_nodes(
     start_depth: int = 0, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_page: int = 0, 
     max_workers: None | int = 0, 
@@ -339,6 +367,7 @@ def iter_download_nodes(
     :param start_depth: 开始深度，在此深度之前，先用 ``p115client.tool.iterdir()``
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param keep_order: 是否保留先后顺序，允许乱序会更快
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param cooldown: 接口调用冷却时间，单位：秒
     :param max_page: 最大页数，如果 <= 0，则不作限定。如果可调用，不接受参数时，直接调用它以获取最大页数，否则，接受 call 的返回数据来获取最大页数
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
@@ -368,14 +397,29 @@ def iter_download_nodes(
             get_nodes = partial(client.download_folders_app, app=app)
         if id_to_dirnode is None:
             id_to_dirnode = ID_TO_DIRNODE_CACHE[client.user_id]
+    counter: dict = defaultdict(int)
+    key_id = "pc" if files else "fid"
+    get_next_num = count(1).__next__
+    def check_dup(info: dict, /):
+        fid = info[key_id]
+        cnt = counter[fid] = counter[fid] + 1
+        if cnt > 1:
+            message = f"{get_next_num()}: found duplicate data during iteration: {cnt}× {key_id}={fid!r} => {info!r}"
+            if raise_for_change:
+                throw(errno.EBUSY, message)
+            else:
+                warn(message, category=P115Warning)
     def parse(_, content: bytes, /) -> dict:
         resp = json_maybe_decrypt_parse(_, content)
         check_response(resp)
-        data = resp["data"]
-        if not get_raw and (attrs := data.get("list")):
-            if files:
-                for i, info in enumerate(attrs):
-                    attrs[i] = {
+        if ls := resp["data"].get("list"):
+            if get_raw:
+                for info in ls:
+                    check_dup(info)
+            elif files:
+                for i, info in enumerate(ls):
+                    check_dup(info)
+                    ls[i] = {
                         "is_dir": False, 
                         "id": to_id(info["pc"]), 
                         "pickcode": info["pc"], 
@@ -383,19 +427,20 @@ def iter_download_nodes(
                         "size": info["fs"], 
                     }
                     if "sha1" in info:
-                        attrs[i]["sha1"] = info["sha1"]
+                        ls[i]["sha1"] = info["sha1"]
             else:
-                for i, info in enumerate(attrs):
-                    attrs[i] = {
+                for i, info in enumerate(ls):
+                    check_dup(info)
+                    ls[i] = {
                         "is_dir": True, 
                         "id": int(info["fid"]), 
                         "name": info["fn"], 
                         "parent_id": int(info["pid"]), 
                     }
                 if id_to_dirnode is not ... and id_to_dirnode is not None:
-                    for attr in attrs:
+                    for attr in ls:
                         id_to_dirnode_set(id_to_dirnode, attr["id"], (attr["name"], attr["parent_id"]))
-        return data
+        return resp
     call = partial(get_nodes, **dict(request_kwargs, parse=parse, async_=async_))
     is_multi = True
     if isinstance(pickcodes, (int, str, Mapping)):
@@ -430,8 +475,8 @@ def iter_download_nodes(
                         ensure_file=None if files else False, 
                         normalize_attr=normalize_attr_simple, 
                         id_to_dirnode=id_to_dirnode, 
-                        raise_for_changed_count=True, 
-                        app="web", 
+                        raise_for_change=raise_for_change, 
+                        app=app, 
                         async_=async_, 
                         **request_kwargs, 
                     )) as get_next:
@@ -477,6 +522,7 @@ def iter_download_nodes(
                         start_depth=start_depth, 
                         id_to_dirnode=id_to_dirnode, 
                         keep_order=keep_order, 
+                        raise_for_change=raise_for_change, 
                         cooldown=cooldown, 
                         max_workers=max_workers, 
                         app=app, 
@@ -487,7 +533,7 @@ def iter_download_nodes(
                 with with_iter_next(iter_page_multi(
                     call, 
                     ({"pickcode": pc} for pc in pickcodes), 
-                    check_for_stop=lambda _, _2, resp: not resp["has_next_page"], 
+                    check_for_stop=lambda _, _2, resp: not resp["data"]["has_next_page"], 
                     retry_for_exception=lambda e, /: is_timeouterror(e) or isinstance(e, Exception) and 0 < get_status_code(e) < 400, 
                     page_size=page_size, 
                     key_page_size="per_page", 
@@ -498,19 +544,20 @@ def iter_download_nodes(
                     while True:
                         resp = yield get_next()
                         check_response(resp)
-                        if id_to_dirnode is not ... and id_to_dirnode and (root := resp.get("root")):
+                        data = resp["data"]
+                        if id_to_dirnode is not ... and id_to_dirnode and (root := data.get("root")):
                             cid = int(root["fid"])
                             name = root["fn"]
                             if (t := cast(tuple[str, int] | None, id_to_dirnode.get(cid))) and name != t[0]:
                                 id_to_dirnode_set(id_to_dirnode, cid, (name, t[1]))
-                        if ls := resp.get("list"):
+                        if ls := data.get("list"):
                             yield Yield(ls)
     else:
         def gen_step():
             with with_iter_next(iter_page(
                 call, 
                 {"pickcode": pickcode}, 
-                check_for_stop=lambda _, _2, resp: not resp["has_next_page"], 
+                check_for_stop=lambda _, _2, resp: not resp["data"]["has_next_page"], 
                 retry_for_exception=lambda e, /: is_timeouterror(e) or isinstance(e, Exception) and 0 < get_status_code(e) < 400, 
                 page_size=page_size, 
                 max_page=max_page, 
@@ -523,12 +570,13 @@ def iter_download_nodes(
                 while True:
                     resp = yield get_next()
                     check_response(resp)
-                    if id_to_dirnode is not ... and id_to_dirnode and (root := resp.get("root")):
+                    data = resp["data"]
+                    if id_to_dirnode is not ... and id_to_dirnode and (root := data.get("root")):
                         cid = int(root["fid"])
                         name = root["fn"]
                         if (t := cast(tuple[str, int] | None, id_to_dirnode.get(cid))) and name != t[0]:
                             id_to_dirnode_set(id_to_dirnode, cid, (name, t[1]))
-                    if ls := resp.get("list"):
+                    if ls := data.get("list"):
                         yield Yield(ls)
     it = run_gen_step_iter(gen_step, async_)
     if ensure_name:
@@ -956,6 +1004,7 @@ def iter_nodes_by_file_skim(
             max_workers=max_workers, 
             async_=async_, 
         ), 
+        async_=async_, 
     )
 
 
@@ -1031,12 +1080,15 @@ def iter_nodes_by_supervision_list(
         if normalize_attr is not None:
             it = map(normalize_attr, resp["data"].values())
         return it
-    return chain_from_iterable(conmap(
-        get_nodes, 
-        chunked(pickcodes, batch_size), 
-        max_workers=max_workers, 
+    return chain_from_iterable(
+        conmap(
+            get_nodes, 
+            chunked(pickcodes, batch_size), 
+            max_workers=max_workers, 
+            async_=async_, 
+        ), 
         async_=async_, 
-    ))
+    )
 
 
 @overload
@@ -1265,12 +1317,15 @@ def iter_nodes_by_label(
                     async_=async_, 
                     **request_kwargs, 
                 )
-    return chain_from_iterable(conmap(
-        get_response, 
-        batched(map(_get_id, ids), batch_size), 
-        max_workers=max_workers, 
+    return chain_from_iterable(
+        conmap(
+            get_response, 
+            batched(map(_get_id, ids), batch_size), 
+            max_workers=max_workers, 
+            async_=async_, 
+        ), 
         async_=async_, 
-    ))
+    )
 
 
 @overload
@@ -1873,7 +1928,7 @@ def iter_nodes_by_star(
 def iter_nodes_by_downurl(
     client: str | PathLike | P115Client | P115OpenClient, 
     pickcodes: Iterable[int | str | Mapping], 
-    batch_size: int = 1_000, 
+    batch_size: int = 50, 
     max_workers: None | int = 0, 
     app: str = "web", 
     *, 
@@ -1885,7 +1940,7 @@ def iter_nodes_by_downurl(
 def iter_nodes_by_downurl(
     client: str | PathLike | P115Client | P115OpenClient, 
     pickcodes: Iterable[int | str | Mapping] | AsyncIterable[int | str | Mapping], 
-    batch_size: int = 1_000, 
+    batch_size: int = 50, 
     max_workers: None | int = 0, 
     app: str = "web", 
     *, 
@@ -1896,7 +1951,7 @@ def iter_nodes_by_downurl(
 def iter_nodes_by_downurl(
     client: str | PathLike | P115Client | P115OpenClient, 
     pickcodes: Iterable[int | str | Mapping] | AsyncIterable[int | str | Mapping], 
-    batch_size: int = 1_000, 
+    batch_size: int = 50, 
     max_workers: None | int = 0, 
     app: str = "web", 
     *, 
@@ -1911,6 +1966,9 @@ def iter_nodes_by_downurl(
 
     .. attention::
         此接口响应较慢，且若其中有已经被删除或者不存在，会被忽略
+
+    .. attention::
+        并没有使用 web 接口，因为它只能获取文件而不能获取目录的信息，它还要求 pickcode 必须和实际一致，如此看来，靠自己生成会有 4/5 概率失败
 
     :param client: 115 客户端或 cookies
     :param pickcodes: 一组文件或目录的 id 或 pickcode
@@ -1928,7 +1986,9 @@ def iter_nodes_by_downurl(
         download_info: Callable = client.download_url_info_open
     else:
         download_info = client.download_url_app
-        if app not in ("", "chrome", "web", "desktop", "aps"):
+        if app in ("", "chrome", "web", "desktop", "aps"):
+            app = "chrome"
+        else:
             app = "os_windows"
         request_kwargs["app"] = app
     to_pickcode = client.to_pickcode
@@ -1956,6 +2016,74 @@ def iter_nodes_by_downurl(
             max_workers=max_workers, 
             async_=async_, 
         ), 
+        async_=async_, 
+    )
+
+
+@overload
+def iter_id_by_sha1(
+    client: str | PathLike | P115Client, 
+    sha1s: str | Iterable[str], 
+    batch_size: int = 1_000, 
+    max_workers: None | int = 0, 
+    app: str = "android", 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> Iterator[tuple[str, int]]:
+    ...
+@overload
+def iter_id_by_sha1(
+    client: str | PathLike | P115Client, 
+    sha1s: str | Iterable[str], 
+    batch_size: int = 1_000, 
+    max_workers: None | int = 0, 
+    app: str = "android", 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> AsyncIterator[tuple[str, int]]:
+    ...
+def iter_id_by_sha1(
+    client: str | PathLike | P115Client, 
+    sha1s: str | Iterable[str], 
+    batch_size: int = 1_000, 
+    max_workers: None | int = 0, 
+    app: str = "android", 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> Iterator[tuple[str, int]] | AsyncIterator[tuple[str, int]]:
+    """获取一组 sha1 对应的 id
+
+    :param client: 115 客户端或 cookies
+    :param sha1s: 一组文件的 sha1，必须未被删除
+    :param batch_size: 批次大小，分批次，每次提交的 sha1 数
+    :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
+    :param app: 使用指定 app（设备）的接口
+    :param async_: 是否异步
+    :param request_kwargs: 其它请求参数
+
+    :return: 迭代器，获取 ``(sha1, id)`` 的元组
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    if isinstance(sha1s, str):
+        sha1s = sha1s.strip(",").split(",")
+    def iter_pairs(resp: dict, /) -> Iterable[tuple[str, int]]:
+        check_response(resp)
+        return resp["data"].items()
+    return chain_from_iterable(
+        do_map(
+            iter_pairs, 
+            conmap(
+                partial(client.fs_by_sha1s_app, app=app, async_=async_, **request_kwargs), 
+                batched(sha1s, batch_size), 
+                max_workers=max_workers, 
+                async_=async_, # type: ignore
+            ), 
+        ), 
+        async_=async_, 
     )
 
 # TODO: 还可以把某些一个目录设为共享，就能用罗列共享目录的接口来获取文件信息

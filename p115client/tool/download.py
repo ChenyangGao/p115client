@@ -141,22 +141,38 @@ def get_url(
     """
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
+
+    def fetch_pic_url():
+        nonlocal size
+        if size < 0:
+            if isinstance(value, Mapping):
+                size = value.get("size", -1)
+        if 0 <= size <= 1024 * 1024 * 50:
+            if size == 0:
+                sha = "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709"
+            else:
+                sha = ""
+                if isinstance(value, str):
+                    sha = value
+                elif isinstance(value, Mapping):
+                    sha = value.get("sha1", "")
+            if is_valid_sha1(sha) or sha.startswith(("fhnimg_", "fhnfile_")):
+                return (yield get_pic_url(
+                    client, 
+                    sha, 
+                    async_=async_, # type: ignore
+                    **request_kwargs, 
+                ))
+        return ""
+
     is_open = app == "open" or not isinstance(client, P115Client)
     if share_code:
         if is_open:
             raise TypeError("open APIs can't get download link for share")
         def gen_step():
             assert isinstance(client, P115Client)
-            if (0 <= size <= 1024 * 1024 * 50 
-                and isinstance(value, str)
-                and is_valid_sha1(value)
-            ):
-                return get_pic_url(
-                    client, 
-                    value if size else "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709", 
-                    async_=async_, # type: ignore
-                    **request_kwargs, 
-                )
+            if url := (yield from fetch_pic_url()):
+                return url
             payload = dict(share_extract_payload(share_code))
             if receive_code:
                 payload["receive_code"] = receive_code
@@ -198,17 +214,8 @@ def get_url(
     else:
         def gen_step():
             nonlocal app
-            if (not is_open
-                and 0 <= size <= 1024 * 1024 * 50 
-                and isinstance(value, str)
-                and is_valid_sha1(value)
-            ):
-                return get_pic_url(
-                    client, 
-                    value if size else "DA39A3EE5E6B4B0D3255BFEF95601890AFD80709", 
-                    async_=async_, # type: ignore
-                    **request_kwargs, 
-                )
+            if url := (yield from fetch_pic_url()):
+                return url
             is_custom_pickcode = False
             attr: Mapping = {}
             if isinstance(value, Mapping):
@@ -409,13 +416,16 @@ def get_pic_url(
     if select is None:
         select = cast(Literal["life_v1", "life_v2", "note_v1", "note_v2"], _get_pic_url_next_select())
     def formalize_sha1(sha1: str, /):
-        if len(sha1) == 32 and not sha1.strip(ascii_uppercase+"234567"):
-            return b32decode(sha1).hex().upper()
-        elif len(sha1) == 40 and not sha1.lstrip(hexdigits):
-            return sha1.upper()
-        elif not _match_fhn_prefix(sha1):
-            return "fhnfile_" + sha1
-        return sha1
+        if len(sha1) == 32:
+            if not sha1.strip(ascii_uppercase+"234567"):
+                return b32decode(sha1).hex().upper()
+        elif len(sha1) == 40:
+            if not sha1.lstrip(hexdigits):
+                return sha1.upper()
+        elif m := _match_fhn_prefix(sha1):
+            if not sha1[m.end():].strip(hexdigits.lower()+"_"):
+                return sha1
+        raise ValueError(f"bad sha1: {sha1!r}")
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
     def gen_step():
@@ -423,18 +433,24 @@ def get_pic_url(
             case "life_v1":
                 call: Callable = client.life_get_pic_url
                 def get_urls(resp: dict, /) -> list[str]:
-                    return [u["json"].replace("&i=0", "&i=1") for u in resp["data"]]
+                    if not (data := resp.get("data")):
+                        return []
+                    return [u["json"].replace("&i=0", "&i=1") for u in data]
             case "life_v2":
                 call = client.life_get_pic_url2
                 def get_urls(resp: dict, /) -> list[str]:
-                    return [u + "&i=1" for u in resp["data"]["json"]]
+                    if not (data := resp.get("data")):
+                        return []
+                    return [u + "&i=1" for u in data["json"]]
             case "note_v1" | "note_v2":
                 if select == "note_v1":
                     call = client.note_get_pic_url
                 else:
                     call = client.note_get_pic_url2
                 def get_urls(resp: dict, /) -> list[str]:
-                    return ["https://q.115.com/imgload?" + u[u.find("&")+1:] + "&i=1" for u in resp["data"]]
+                    if not (data := resp.get("data")):
+                        return []
+                    return ["https://q.115.com/imgload?" + u[u.find("&")+1:] + "&i=1" for u in data]
         if isinstance(sha1, str):
             resp = yield call(
                 formalize_sha1(sha1), 
@@ -442,7 +458,9 @@ def get_pic_url(
                 **request_kwargs, 
             )
             check_response(resp)
-            return get_urls(resp)[0]
+            if urls := get_urls(resp):
+                return urls[0]
+            throw(errno.ENOENT, {"state": False, "sha1": sha1})
         else:
             resp = yield call(
                 tuple(map(formalize_sha1, sha1)), 
@@ -960,15 +978,21 @@ def iter_urls(
         )
     else:
         get_urls = client.download_urls
-        return chain_from_iterable(do_map(methodcaller("values"), conmap(
-            lambda pickcodes, /: get_urls(
-                ",".join(_get_pickcode(stable_point, p) for p in pickcodes), 
-                chunked(pickcodes, batch_size), 
-                app=app, 
-                async_=async_, # type: ignore
-                **request_kwargs, 
+        return chain_from_iterable(
+            do_map(
+                methodcaller("values"), 
+                conmap(
+                    lambda pickcodes, /: get_urls(
+                        ",".join(_get_pickcode(stable_point, p) for p in pickcodes), 
+                        chunked(pickcodes, batch_size), 
+                        app=app, 
+                        async_=async_, # type: ignore
+                        **request_kwargs, 
+                    ), 
+                ), 
             ), 
-        )))
+            async_=async_, 
+        )
 
 
 @overload

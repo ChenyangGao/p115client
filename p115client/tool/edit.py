@@ -1170,6 +1170,8 @@ def makedir(
             makedir = client.fs_makedirs
         else:
             makedir = client.fs_mkdir
+    elif app == "upload" and contain_dir:
+        makedir = client.upload_makedirs
     else:
         request_kwargs["app"] = app
         if contain_dir:
@@ -1261,6 +1263,8 @@ def iter_batch_makedir(
             makedir = client.fs_makedirs
         else:
             makedir = client.fs_mkdir
+    elif app == "upload" and contain_dir:
+        makedir = client.upload_makedirs
     else:
         request_kwargs["app"] = app
         if contain_dir:
@@ -1406,7 +1410,7 @@ def batch_copy(
     ids: int | str | Mapping | Iterable[int | str | Mapping], 
     pid: int | str = 0, 
     batch_size: int = 1_000, 
-    app: str = "android", 
+    app: str = "web", 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -1418,7 +1422,7 @@ def batch_copy(
     ids: int | str | Mapping | Iterable[int | str | Mapping], 
     pid: int | str = 0, 
     batch_size: int = 1_000, 
-    app: str = "android", 
+    app: str = "web", 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -1429,7 +1433,7 @@ def batch_copy(
     ids: int | str | Mapping | Iterable[int | str | Mapping], 
     pid: int | str = 0, 
     batch_size: int = 1_000, 
-    app: str = "android", 
+    app: str = "web", 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -1600,7 +1604,7 @@ def batch_delete(
     client: str | PathLike | P115Client | P115OpenClient, 
     ids: int | str | Mapping | Iterable[int | str | Mapping], 
     batch_size: int = 1_000, 
-    app: str = "android", 
+    app: str = "web", 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -1611,7 +1615,7 @@ def batch_delete(
     client: str | PathLike | P115Client | P115OpenClient, 
     ids: int | str | Mapping | Iterable[int | str | Mapping], 
     batch_size: int = 1_000, 
-    app: str = "android", 
+    app: str = "web", 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -1621,7 +1625,7 @@ def batch_delete(
     client: str | PathLike | P115Client | P115OpenClient, 
     ids: int | str | Mapping | Iterable[int | str | Mapping], 
     batch_size: int = 1_000, 
-    app: str = "android", 
+    app: str = "web", 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
@@ -1776,7 +1780,7 @@ def batch_move(
     ids: int | str | Mapping | Iterable[int | str | Mapping], 
     pid: int | str = 0, 
     batch_size: int = 1_000, 
-    app: str = "android", 
+    app: str = "web", 
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
@@ -1788,7 +1792,7 @@ def batch_move(
     ids: int | str | Mapping | Iterable[int | str | Mapping], 
     pid: int | str = 0, 
     batch_size: int = 1_000, 
-    app: str = "android", 
+    app: str = "web", 
     *, 
     async_: Literal[True], 
     **request_kwargs, 
@@ -1799,7 +1803,7 @@ def batch_move(
     ids: int | str | Mapping | Iterable[int | str | Mapping], 
     pid: int | str = 0, 
     batch_size: int = 1_000, 
-    app: str = "android", 
+    app: str = "web", 
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 

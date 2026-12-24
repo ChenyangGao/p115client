@@ -416,7 +416,8 @@ def iterdir(
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
-    raise_for_changed_count: bool = False, 
+    use_folder_api: bool = False, 
+    raise_for_change: bool = True, 
     ensure_file: None | bool = None, 
     hold_top: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -450,7 +451,8 @@ def iterdir(
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
-    raise_for_changed_count: bool = False, 
+    use_folder_api: bool = False, 
+    raise_for_change: bool = True, 
     ensure_file: None | bool = None, 
     hold_top: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -483,7 +485,8 @@ def iterdir(
     normalize_attr: None | Callable[[dict], dict] = normalize_attr, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
-    raise_for_changed_count: bool = False, 
+    use_folder_api: bool = False, 
+    raise_for_change: bool = True, 
     ensure_file: None | bool = None, 
     hold_top: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
@@ -535,7 +538,9 @@ def iterdir(
     :param payload: 其它查询参数（优先级较高）
     :param normalize_attr: 把数据进行转换处理，使之便于阅读
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
-    :param raise_for_changed_count: 分批拉取时，发现总数发生变化后，是否报错
+    :param use_media_api: 是否使用 ``P115Client.fs_files_media`` 接口，仅限桌面和客户端
+    :param use_folder_api: 是否使用 ``P115Client.fs_folder_app`` 接口，优先级低于 ``use_media_api``，仅限客户端
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param ensure_file: 是否确保为文件
 
         - True: 必须是文件
@@ -583,7 +588,8 @@ def iterdir(
         normalize_attr=normalize_attr, 
         id_to_dirnode=id_to_dirnode, 
         use_media_api=use_media_api, 
-        raise_for_changed_count=raise_for_changed_count, 
+        use_folder_api=use_folder_api, 
+        raise_for_change=raise_for_change, 
         ensure_file=ensure_file, 
         hold_top=hold_top, 
         escape=escape, 
@@ -727,6 +733,7 @@ def iter_dirs(
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = 0, 
     app: str = "android", 
@@ -744,6 +751,7 @@ def iter_dirs(
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = 0, 
     app: str = "android", 
@@ -760,6 +768,7 @@ def iter_dirs(
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = 0, 
     app: str = "android", 
@@ -782,6 +791,7 @@ def iter_dirs(
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param keep_order: 是否保留先后顺序，允许乱序会更快
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param cooldown: 冷却时间，单位为秒
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -806,6 +816,7 @@ def iter_dirs(
         files=False, 
         id_to_dirnode=id_to_dirnode, 
         keep_order=keep_order, 
+        raise_for_change=raise_for_change, 
         cooldown=cooldown, 
         max_workers=max_workers, 
         app=app, 
@@ -851,7 +862,7 @@ def iter_files(
     path_already: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
-    raise_for_changed_count: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: None | float = None, 
     max_workers: None | int = 0, 
     app: str = "android", 
@@ -880,7 +891,7 @@ def iter_files(
     path_already: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
-    raise_for_changed_count: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: None | float = None, 
     max_workers: None | int = 0, 
     app: str = "android", 
@@ -908,7 +919,7 @@ def iter_files(
     path_already: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     use_media_api: bool = False, 
-    raise_for_changed_count: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: None | float = None, 
     max_workers: None | int = 0, 
     app: str = "android", 
@@ -961,7 +972,8 @@ def iter_files(
 
     :param path_already: 如果为 True，则说明 ``id_to_dirnode`` 中已经具备构建路径所需要的目录节点，所以不会再去拉取目录节点的信息
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
-    :param raise_for_changed_count: 分批拉取时，发现总数发生变化后，是否报错
+    :param use_media_api: 是否使用 ``P115Client.fs_files_media`` 接口，仅限桌面和客户端
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param cooldown: 冷却时间，单位为秒。如果为 None，则用默认值（非并发时为 0，并发时为 1/2）
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -998,7 +1010,7 @@ def iter_files(
         normalize_attr=normalize_attr, 
         id_to_dirnode=id_to_dirnode, 
         use_media_api=use_media_api, 
-        raise_for_changed_count=raise_for_changed_count, 
+        raise_for_change=raise_for_change, 
         ensure_file=True, 
         cooldown=cooldown, 
         max_workers=max_workers, 
@@ -1034,6 +1046,7 @@ def iter_files_skim(
     path_already: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1053,6 +1066,7 @@ def iter_files_skim(
     path_already: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1071,6 +1085,7 @@ def iter_files_skim(
     path_already: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1095,6 +1110,7 @@ def iter_files_skim(
     :param path_already: 如果为 True，则说明 ``id_to_dirnode`` 中已经具备构建路径所需要的目录节点，所以不会再去拉取目录节点的信息
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param keep_order: 是否保留先后顺序，允许乱序会更快
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param cooldown: 冷却时间，单位为秒
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -1115,6 +1131,7 @@ def iter_files_skim(
             ensure_name=True, 
             use_supervision=use_supervision, 
             keep_order=keep_order, 
+            raise_for_change=raise_for_change, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             app=app, 
@@ -1143,6 +1160,7 @@ def traverse_tree(
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1161,6 +1179,7 @@ def traverse_tree(
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1178,6 +1197,7 @@ def traverse_tree(
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1201,6 +1221,7 @@ def traverse_tree(
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
     :param keep_order: 是否保留先后顺序，允许乱序会更快
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param cooldown: 冷却时间，单位为秒
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -1235,6 +1256,7 @@ def traverse_tree(
             use_supervision=use_supervision, 
             id_to_dirnode=id_to_dirnode, 
             keep_order=keep_order, 
+            raise_for_change=raise_for_change, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             app=app, 
@@ -1250,6 +1272,7 @@ def traverse_tree(
                 escape=escape, 
                 id_to_dirnode=id_to_dirnode, 
                 keep_order=keep_order, 
+                raise_for_change=raise_for_change, 
                 cooldown=cooldown, 
                 max_workers=max_workers, 
                 async_=async_, 
@@ -1289,6 +1312,7 @@ def traverse_tree_dfs(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1307,6 +1331,7 @@ def traverse_tree_dfs(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1324,6 +1349,7 @@ def traverse_tree_dfs(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1347,6 +1373,7 @@ def traverse_tree_dfs(
         - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param cooldown: 冷却时间，单位为秒
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -1386,6 +1413,7 @@ def traverse_tree_dfs(
                 client, 
                 cid, 
                 id_to_dirnode=id_to_dirnode, 
+                raise_for_change=raise_for_change, 
                 hold_top=with_path or with_ancestors, 
                 escape=escape, 
                 max_workers=max_workers, 
@@ -1411,6 +1439,7 @@ def traverse_tree_dfs(
                     with_path=with_path, 
                     escape=escape, 
                     id_to_dirnode=id_to_dirnode, 
+                    raise_for_change=raise_for_change, 
                     cooldown=cooldown, 
                     max_workers=max_workers, 
                     app=app, 
@@ -1426,6 +1455,7 @@ def traverse_tree_dfs(
             use_supervision=use_supervision, 
             id_to_dirnode=id_to_dirnode, 
             keep_order=True, 
+            raise_for_change=raise_for_change, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             app=app, 
@@ -1441,6 +1471,7 @@ def traverse_tree_dfs(
                 with_path=with_path, 
                 escape=escape, 
                 id_to_dirnode=id_to_dirnode, 
+                raise_for_change=raise_for_change, 
                 cooldown=cooldown, 
                 max_workers=None, 
                 async_=async_, 
@@ -1557,6 +1588,7 @@ def traverse_tree_line(
     escape: None | bool | Callable[[str], str] = True, 
     colored: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1574,6 +1606,7 @@ def traverse_tree_line(
     escape: None | bool | Callable[[str], str] = True, 
     colored: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1590,6 +1623,7 @@ def traverse_tree_line(
     escape: None | bool | Callable[[str], str] = True, 
     colored: bool = False, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1625,6 +1659,7 @@ def traverse_tree_line(
 
     :param colored: 为文件和目录的添加一些控制字符，以便在命令行呈现醒目的颜色
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param cooldown: 冷却时间，单位为秒
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -1646,6 +1681,7 @@ def traverse_tree_line(
             with_path=full_path, 
             escape=escape, 
             id_to_dirnode=id_to_dirnode, 
+            raise_for_change=raise_for_change, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             app=app, 
@@ -1683,6 +1719,7 @@ def traverse_walk(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1700,6 +1737,7 @@ def traverse_walk(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1716,6 +1754,7 @@ def traverse_walk(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = ..., 
+    raise_for_change: bool = True, 
     cooldown: float = 0, 
     max_workers: None | int = None, 
     app: str = "web", 
@@ -1738,6 +1777,7 @@ def traverse_walk(
         - 如果为 Callable，则用你所提供的调用，以获取转义后的名字
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param cooldown: 冷却时间，单位为秒
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
@@ -1776,6 +1816,7 @@ def traverse_walk(
                 client, 
                 cid, 
                 id_to_dirnode=id_to_dirnode, 
+                raise_for_change=raise_for_change, 
                 hold_top=with_path or with_ancestors, 
                 escape=escape, 
                 max_workers=max_workers, 
@@ -1800,6 +1841,7 @@ def traverse_walk(
                     with_path=with_path, 
                     escape=escape, 
                     id_to_dirnode=id_to_dirnode, 
+                    raise_for_change=raise_for_change, 
                     cooldown=cooldown, 
                     max_workers=max_workers, 
                     app=app, 
@@ -1815,6 +1857,7 @@ def traverse_walk(
             use_supervision=use_supervision, 
             id_to_dirnode=id_to_dirnode, 
             keep_order=True, 
+            raise_for_change=raise_for_change, 
             cooldown=cooldown, 
             max_workers=max_workers, 
             app=app, 
@@ -1830,6 +1873,7 @@ def traverse_walk(
                 with_path=with_path, 
                 escape=escape, 
                 id_to_dirnode=id_to_dirnode, 
+                raise_for_change=raise_for_change, 
                 cooldown=cooldown, 
                 max_workers=None, 
                 async_=async_, 
@@ -3121,6 +3165,7 @@ def iter_3_ancestor_names(
             return t[::-1]
     set_names = client.fs_rename_set_names
     reset_names = client.fs_rename_reset_names
+    @as_gen_step(async_=async_)
     def get_parents(ids: Sequence[int], /):
         data: dict = {f"file_list[{i}][file_id]": str(id) for i, id in enumerate(ids)}
         resp = yield set_names(data, async_=async_, **request_kwargs)
@@ -3179,12 +3224,15 @@ def iter_3_ancestor_names(
         l2 = [d["file_name"] for d in resp2["data"]]
         l3 = (d["file_name"] for d in resp3["data"])
         return ((id, fix_overflow(t)) for id, t in zip(ids, zip(l3, l2, l1)))
-    return chain_from_iterable(conmap(
-        lambda ids: run_gen_step(get_parents(ids), async_), # type: ignore
-        chunked(do_filter(None, ids), 1150), 
-        max_workers=max_workers, 
-        async_=async_, # type: ignore
-    ))
+    return chain_from_iterable(
+        conmap(
+            get_parents, 
+            chunked(do_filter(None, ids), 1150), 
+            max_workers=max_workers, 
+            async_=async_, 
+        ), 
+        async_=async_, 
+    )
 
 
 @overload
@@ -3192,6 +3240,7 @@ def iter_keyed_ids[K](
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     max_workers: None | int = None, 
     *, 
     async_: Literal[False] = False, 
@@ -3203,6 +3252,7 @@ def iter_keyed_ids[K](
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     max_workers: None | int = None, 
     *, 
     async_: Literal[True], 
@@ -3213,6 +3263,7 @@ def iter_keyed_ids[K](
     client: str | PathLike | P115Client, 
     cid: int | str | Mapping = 0, 
     keep_order: bool = False, 
+    raise_for_change: bool = True, 
     max_workers: None | int = None, 
     *, 
     async_: Literal[False, True] = False, 
@@ -3246,6 +3297,7 @@ def iter_keyed_ids[K](
     :param client: 115 客户端或 cookies
     :param cid: 待被遍历的目录 id 或 pickcode
     :param keep_order: 是否保留先后顺序，允许乱序会更快
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -3262,6 +3314,7 @@ def iter_keyed_ids[K](
             files=True, 
             get_raw=True, 
             keep_order=keep_order, 
+            raise_for_change=raise_for_change, 
             max_workers=max_workers, 
             async_=async_, 
             **request_kwargs, 
@@ -3276,6 +3329,7 @@ def iter_keyed_dupfiles[K](
     key: Callable[[dict], K] = itemgetter("sha1", "size"), 
     keep_first: None | bool | Callable[[dict], SupportsLT] = None, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
+    raise_for_change: bool = True, 
     max_workers: None | int = None, 
     is_skim: bool = True, 
     with_path: bool = False, 
@@ -3292,6 +3346,7 @@ def iter_keyed_dupfiles[K](
     key: Callable[[dict], K] = itemgetter("sha1", "size"), 
     keep_first: None | bool | Callable[[dict], SupportsLT] = None, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
+    raise_for_change: bool = True, 
     max_workers: None | int = None, 
     is_skim: bool = True, 
     with_path: bool = False, 
@@ -3307,6 +3362,7 @@ def iter_keyed_dupfiles[K](
     key: Callable[[dict], K] = itemgetter("sha1", "size"), 
     keep_first: None | bool | Callable[[dict], SupportsLT] = None, 
     id_to_dirnode: None | EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] = None, 
+    raise_for_change: bool = True, 
     max_workers: None | int = None, 
     is_skim: bool = True, 
     with_path: bool = False, 
@@ -3328,6 +3384,7 @@ def iter_keyed_dupfiles[K](
         - 如果是 Callable，则会对文件信息进行计算，保留值最小的那个文件
 
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典
+    :param raise_for_change: 分批拉取时，发现发生变化后，是否报错
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param is_skim: 是否拉取简要信息
     :param with_path: 是否需要 "path" 和 "ancestors" 字段
@@ -3346,6 +3403,7 @@ def iter_keyed_dupfiles[K](
             client, 
             cid, 
             id_to_dirnode=id_to_dirnode, 
+            raise_for_change=raise_for_change, 
             max_workers=max_workers, 
             with_path=with_path, 
             app=app, 
