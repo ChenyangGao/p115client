@@ -3,10 +3,9 @@
 
 __all__ = ["P115FuseOperations"]
 
-import logging
-
 from collections.abc import Callable, Mapping
 from itertools import count
+from os import PathLike
 from os.path import abspath, exists
 from stat import S_IFDIR, S_IFREG
 from typing import Any
@@ -41,8 +40,13 @@ def attr_to_stat(attr: Mapping, /) -> dict:
 
 class P115FuseOperations(Operations):
 
-    def __init__(self, /, base_url: str = "http://localhost:8000"):
-        self.fs = DavFS(base_url)
+    def __init__(
+        self, 
+        /, 
+        dbfile: str | PathLike, 
+        base_url: str = "http://localhost:8000", 
+    ):
+        self.fs = DavFS(dbfile=dbfile, base_url=base_url)
         self._opened: dict[int, Any] = {}
         self._get_id: Callable[[], int] = count(1).__next__
 

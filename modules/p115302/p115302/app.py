@@ -114,12 +114,14 @@ def make_application(
         value: int | str, 
         /, 
         share_code: str = "", 
+        share_id: int = 0, 
+        type: str = "", 
         user_agent: str = "", 
         refresh: bool = False, 
     ) -> P115URL:
         from p115client.tool import get_url
+        id = to_id(value)
         if share_code:
-            id = int(value)
             payload = share_extract_payload(share_code)
             key: Any = (payload["share_code"], id)
             if cache_url and not refresh and (
@@ -128,7 +130,6 @@ def make_application(
                 return r[1]
             url = await get_url(client, id, **payload, async_=True)
         else:
-            id = to_id(value)
             if cache_url and not refresh and (
                 (r := get_first(DOWNLOAD_URL_CACHE, (id, user_agent), id))
             ):
@@ -136,6 +137,8 @@ def make_application(
             url = await get_url(
                 client, 
                 value, 
+                share_id=share_id, 
+                type=type, 
                 user_agent=user_agent, 
                 ensure_without_cookie_header=True, 
                 async_=True, 
@@ -145,7 +148,7 @@ def make_application(
             return url
         elif not("&f=&" in url or "&f=0&" in url):
             key = (key, user_agent)
-        expire_ts = int(next(v for k, v in parse_qsl(urlsplit(url).query) if k == "t")) - 60 * 5
+        expire_ts = int(next(v for k, v in parse_qsl(urlsplit(url).query) if k in ("t", "time"))) - 60 * 5
         DOWNLOAD_URL_CACHE[key] = (expire_ts, url)
         return url
 
@@ -158,6 +161,8 @@ def make_application(
         sha1: str = "", 
         path: str = "", 
         share_code: str = "", 
+        share_id: int = 0, 
+        type: str = "file", 
         refresh: bool = False, 
         sign: str = "", 
         t: int = 0, 
@@ -175,6 +180,8 @@ def make_application(
         if id:
             if resp := check_sign(id):
                 return resp
+        elif pickcode:
+            id = pickcode
         elif sha1:
             if resp := check_sign(sha1):
                 return resp
@@ -186,7 +193,7 @@ def make_application(
         if id in ("", "0"):
             return Response(404)
         user_agent = (request.get_first_header(b"user-agent") or b"").decode("latin-1")
-        url = await get_url(id, share_code, user_agent=user_agent, refresh=refresh)
+        url = await get_url(id, share_code, share_id=share_id, type=type, user_agent=user_agent, refresh=refresh)
         return redirect(url)
 
     return app
@@ -208,6 +215,4 @@ if __name__ == "__main__":
     )
 
 # TODO: 支持更新 cookies，支持多用户，只需指定 user_id
-# TODO: 支持获取图片（或者任意 <= 50 MB 的文件）的 cdn 链接
-# TODO: 支持文档、图片、视频、音频、m3u8 等，当 app="web" 时，应当下载得到 m3u8 后转发给应用
 

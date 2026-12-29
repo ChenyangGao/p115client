@@ -201,7 +201,7 @@ def normalize_attr_web(
     """翻译 ``P115Client.fs_files()``、``P115Client.fs_search()``、``P115Client.share_snap()`` 等方法响应的文件信息数据，使之便于阅读
 
     :param info: 原始数据
-    :param simple: 只提取少量必要字段 "is_dir", "id", "parent_id", "name", "sha1", "size", "pickcode", "is_collect", "ctime", "mtime", "type"
+    :param simple: 只提取少量必要字段 "is_dir", "id", "parent_id", "name", "sha1", "size", "pickcode", "is_collect", "ctime", "mtime"
     :param keep_raw: 是否保留原始数据，如果为 True，则保存到 "raw" 字段
     :param parse_int: 是否尝试将字符串转换为整数
     :param default: 一些预设值，可被覆盖
@@ -326,16 +326,8 @@ def normalize_attr_web(
                     attr["defination_str"] = "video-origin"
                 case _:
                     attr["defination_str"] = "video-sd"
-    if is_dir:
-        attr["type"] = 0
-    elif info.get("iv") or "vdi" in info:
-        attr["type"] = 4
-    elif type_ := CLASS_TO_TYPE.get(attr.get("class", "")):
-        attr["type"] = type_
-    elif type_ := SUFFIX_TO_TYPE.get(splitext(attr["name"])[1].lower()):
-        attr["type"] = type_
-    else:
-        attr["type"] = 99
+        if info.get("iv") or "vdi" in info:
+            attr.setdefault("class", "AVI")
     if keep_raw:
         attr["raw"] = info
     return attr
@@ -443,18 +435,12 @@ def normalize_attr_app(
         ):
             if key in info:
                 attr[name] = to_int(info[key])
-    if is_dir:
-        attr["type"] = 0
-    elif (thumb := info.get("thumb")) and thumb.startswith("?"):
-        attr["type"] = 2
-    elif "muc" in info:
-        attr["type"] = 3
-    elif info.get("isv") or "def" in info or "def2" in info or "v_img" in info:
-        attr["type"] = 4
-    elif type_ := SUFFIX_TO_TYPE.get(splitext(attr["name"])[1].lower()):
-        attr["type"] = type_
-    else:
-        attr["type"] = 99
+        if (thumb := info.get("thumb")) and thumb.startswith("?"):
+            attr.setdefault("class", "PIC")
+        elif "muc" in info:
+            attr.setdefault("class", "MUS")
+        elif info.get("isv") or "def" in info or "def2" in info or "v_img" in info:
+            attr.setdefault("class", "AVI")
     if keep_raw:
         attr["raw"] = info
     return attr
@@ -589,23 +575,17 @@ def normalize_attr_app2(
                 attr[name] = to_int(info[name])
         if "is_mark" in attr:
             attr["star"] = attr["is_mark"]
-    if is_dir:
-        attr["type"] = 0
-    elif "thumb_url" in info:
-        attr["type"] = 2
-    elif "music_cover" in info or "play_url" in info:
-        attr["type"] = 3
-    elif (
-        info.get("is_video") or 
-        "definition" in info or 
-        "definition2" in info or 
-        "video_img_url" in info
-    ):
-        attr["type"] = 4
-    elif type_ := SUFFIX_TO_TYPE.get(splitext(attr["name"])[1].lower()):
-        attr["type"] = type_
-    else:
-        attr["type"] = 99
+        if "thumb_url" in info:
+            attr.setdefault("class", "PIC")
+        elif "music_cover" in info or "play_url" in info:
+            attr.setdefault("class", "MUS")
+        elif (
+            info.get("is_video") or 
+            "definition" in info or 
+            "definition2" in info or 
+            "video_img_url" in info
+        ):
+            attr.setdefault("class", "AVI")
     if keep_raw:
         attr["raw"] = info
     return attr
@@ -681,6 +661,7 @@ def type_of_attr(attr: str | Mapping, /) -> int:
         - 5: 压缩包
         - 6: 应用
         - 7: 书籍
+        - 16: 字幕
         - 99: 其它文件
 """
     if not attr:
@@ -693,13 +674,16 @@ def type_of_attr(attr: str | Mapping, /) -> int:
     if attr.get("is_dir"):
         return 0
     type: None | int
-    if type := CLASS_TO_TYPE.get(attr.get("class", "")):
+    name = attr["name"]
+    if name.endswith((".ass", ".srt", ".ssa", ".sub", ".vtt", ".lrc")):
+        return 16
+    elif type := CLASS_TO_TYPE.get(attr.get("class", "")):
         return type
-    if type := SUFFIX_TO_TYPE.get(splitext(attr["name"])[1].lower()):
+    elif type := SUFFIX_TO_TYPE.get(splitext(name)[1].lower()):
         return type
-    if CRE_SPLIT_ARCHIVE_match(attr["name"]):
+    elif CRE_SPLIT_ARCHIVE_match(name):
         return 5
-    if attr.get("is_video") or "defination" in attr:
+    elif attr.get("is_video") or "defination" in attr:
         return 4
     return 99
 
@@ -770,6 +754,7 @@ def get_attr(
                     "pickcode": "", 
                     "sha1": "", 
                     "size": 0, 
+                    "is_collect": False, 
                 }
             if ensure_parent_id:
                 if app in ("", "web", "desktop", "aps"):
@@ -1535,15 +1520,15 @@ def get_id_to_path(
                         async_=async_, 
                         **request_kwargs, 
                     )
-            if path.startswith("/"):
-                cid = 0
-            elif path.startswith("根目录 > "):
+            if path.startswith("根目录 > "):
                 cid = 0
                 patht = path.split(" > ")[1:]
             elif path.startswith("根目录 / ") and path.count(" / ") == path.count("/"):
                 cid = 0
                 patht = path.split(" / ")[1:]
             else:
+                if path.startswith("/"):
+                    cid = 0
                 if ensure_file is None and path_is_dir_form(path):
                     ensure_file = False
                 patht, _ = splits(path.lstrip("/"))
@@ -2510,15 +2495,15 @@ def share_get_id_to_path(
                         async_=async_, 
                         **request_kwargs, 
                     )
-            if path.startswith("/"):
-                cid = 0
-            elif path.startswith("根目录 > "):
+            if path.startswith("根目录 > "):
                 cid = 0
                 patht = path.split(" > ")[1:]
             elif path.startswith("根目录 / ") and path.count(" / ") == path.count("/"):
                 cid = 0
                 patht = path.split(" / ")[1:]
             else:
+                if path.startswith("/"):
+                    cid = 0
                 if ensure_file is None and path_is_dir_form(path):
                     ensure_file = False
                 patht, _ = splits(path.lstrip("/"))

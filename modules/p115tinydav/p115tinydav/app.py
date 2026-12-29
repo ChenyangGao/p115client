@@ -30,9 +30,8 @@ from cachedict import TTLDict
 from orjson import dumps, loads
 from psutil import virtual_memory
 from p115client import check_response, P115Client
-from p115client.exception import P115AccessError
 from p115client.tool import (
-    get_id, get_file_count, get_pic_url, share_iter_files, tinydb_initdb, 
+    get_id, get_file_count, get_pic_url, share_iter_files, updatedb_initdb, 
     tinydb_update, tinydb_update_event, makedir, update_name, P115QueryDB, 
 )
 from p115client.util import load_final_image
@@ -161,7 +160,7 @@ def make_application(
         con = Connection(dbfile)
         app.services.register(Connection, instance=con)
         app.services.register(P115QueryDB, instance=P115QueryDB(con))
-        tinydb_initdb(con)
+        updatedb_initdb(con)
         con.execute("""\
 CREATE TABLE IF NOT EXISTS cache_share(
     share_code STRING NOT NULL PRIMARY KEY, 
@@ -417,7 +416,7 @@ CREATE TABLE IF NOT EXISTS cache_share(
                     if attr["is_dir"]:
                         push(attr["relpath"])
 
-        attr = {"is_dir": True, "name": "<share", "path": "/<share"}
+        attr: dict = {"is_dir": True, "name": "<share", "path": "/<share"}
         depth = request.headers.get_first(b"depth")
         if format == "json":
             file_list = [attr]
@@ -582,30 +581,27 @@ CREATE TABLE IF NOT EXISTS cache_share(
         xml = await to_thread(make_content)
         return Response(207, content=Content(b"application/xml", xml))
 
-    async def get_file(request: Request, id: int, /) -> Response:
-        key = (id, "😊😆😂🤣")
-        if url := CACHE_URL.get(key):
-            if int(URL(url).query["t"]) - time() <= 60 * 5:
-                url = ""
-        if not url:
-            try:
-                CACHE_URL[key] = url = await client.download_url(
-                    client.to_pickcode(id), 
-                    headers={"user-agent": ""}, 
-                    app="web", 
-                    async_=True, 
-                )
-            except P115AccessError:
-                CACHE_URL[key] = url = await client.download_url(
-                    client.to_pickcode(id), 
-                    headers={"user-agent": ""}, 
-                    app="os_windows", 
-                    async_=True, 
-                )
+    async def get_file(
+        request: Request, 
+        id: int, 
+        share_code: str = "", 
+        is_video: bool = False, 
+    ) -> Response:
+        user_agent = "😊😆😂🤣"
+        url = await get_url(
+            id, 
+            share_code=share_code, 
+            user_agent=user_agent, 
+            is_video=is_video, 
+        )
         bytes_range = (request.get_first_header(b"range") or b"").decode("latin-1")
         try:
             resp = await client.open(url, bytes_range, async_=True)
         except Exception:
+            if share_code:
+                key = id, share_code
+            else:
+                key = id, user_agent
             CACHE_URL.pop(key, None)
             raise
         response_headers: list[tuple[bytes, bytes]] = []
@@ -637,23 +633,23 @@ CREATE TABLE IF NOT EXISTS cache_share(
     async def get_url(
         id: int, 
         /, 
+        share_code: str = "", 
         user_agent: str = "", 
         is_video: bool = False, 
-        share_code: str = "", 
     ) -> str:
         if share_code:
             key = id, share_code
         else:
             key = id, user_agent
         if cache_url and (url := CACHE_URL.get(key)):
-            if int(URL(url).query["t"]) - time() > 60 * 5:
+            query = URL(url).query
+            if int(query.get("t") or query["time"]) - time() > 60 * 5:
                 return url
         url = await client.download_url(
             id, 
             share_code=share_code, 
             user_agent=user_agent, 
-            app="os_windows", 
-            is_video=is_video, 
+            type=("file", "video")[is_video], 
             async_=True, 
         )
         if cache_url:
@@ -679,15 +675,15 @@ CREATE TABLE IF NOT EXISTS cache_share(
                 id = querydb.get_id(path=path)
         attr = querydb.get_attr(id)
         if attr["is_dir"]:
-            return b""
+            return Response(204)
         name = attr["name"]
-        async def fake_gen():
-            yield
-        return Response(200, [
+        return Response(204, [
             (b"accept-ranges", b"bytes"), 
             (b"content-disposition", b'''attachment; filename*=UTF-8''%s''' % quote(name).encode("ascii")), 
             (b"etag", b'"%s"'%attr["sha1"].encode("ascii")), 
-        ], content=StreamedContent(guess_mimetype(name), fake_gen, attr["size"]))
+            (b"content_type", guess_mimetype(name)), 
+            (b"content-length", str(attr["size"]).encode())
+        ])
 
     @app.router.route("/<path:path>", methods=["GET"])
     async def get(
@@ -759,7 +755,7 @@ CREATE TABLE IF NOT EXISTS cache_share(
                             it = querydb.iter_descendants(
                                 id, fields=("id", "parent_id", "name", "sha1", "size", "mtime", "is_dir", "path"))
                         else:
-                            it = querydb.iter_children()
+                            it = querydb.iter_children(id)
                         for record in map(dumps, it):
                             if await request.is_disconnected():
                                 break
@@ -773,11 +769,15 @@ CREATE TABLE IF NOT EXISTS cache_share(
             return await get_file(request, id)
         else:
             user_agent = (request.get_first_header(b"user-agent") or b"").decode("latin-1")
-            url = await get_url(id, user_agent, is_video=attr["name"].lower().endswith((
-                "3gp", "asf", "avi", "dat", "divx", "f4v", "flv", "iso", "m2ts", 
-                "m3u8", "m4v", "mkv", "mov", "mp4", "mpe", "mpeg", "mpg", "mts", 
-                "ram", "rm", "rmvb", "ts", "vob", "webm", "wmv", 
-            )))
+            url = await get_url(
+                id, 
+                user_agent=user_agent, 
+                is_video=attr["name"].lower().endswith((
+                    "3gp", "asf", "avi", "dat", "divx", "f4v", "flv", "iso", "m2ts", 
+                    "m3u8", "m4v", "mkv", "mov", "mp4", "mpe", "mpeg", "mpg", "mts", 
+                    "ram", "rm", "rmvb", "ts", "vob", "webm", "wmv", 
+                )), 
+            )
         name = attr["name"]
         return Response(302, [
             (b"accept-ranges", b"bytes"), 
@@ -988,3 +988,4 @@ if __name__ == "__main__":
 # TODO: 搜索支持使用正则表达式，需要以 / 开头
 # TODO: 支持获取 m3u8 的视频播放链接
 # TODO: 如果改名会修改扩展名，则执行上传
+# TODO: 现在能利用上 is_collect 字段了

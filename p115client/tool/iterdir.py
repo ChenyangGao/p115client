@@ -1097,7 +1097,7 @@ def iter_files_skim(
 
     :param client: 115 客户端或 cookies
     :param cid: 目录 id 或 pickcode
-    :param use_supervision: 如果为 True，则调用 ``client.fs_supervison_list``，虽然稍慢，但会得到更多信息（"is_collect" 和 "type" 等）
+    :param use_supervision: 如果为 True，则调用 ``client.fs_supervison_list``，虽然稍慢，但多了个 "is_collect" 字段
     :param with_path: 文件信息中是否要包含 "path" 字段
     :param with_ancestors: 文件信息中是否要包含 "ancestors" 字段
     :param escape: 对文件名进行转义
@@ -1243,9 +1243,7 @@ def traverse_tree(
         attr["pickcode"] = to_pickcode(attr["id"], "fa")
         attr["size"] = 0
         attr["sha1"] = ""
-        if use_supervision:
-            attr["is_collect"] = 0
-            attr["type"] = 0
+        attr["is_collect"] = 0
         return attr
     def gen_step():
         files = iter_download_nodes(
@@ -1401,9 +1399,7 @@ def traverse_tree_dfs(
         attr["pickcode"] = to_pickcode(attr["id"], "fa")
         attr["size"] = 0
         attr["sha1"] = ""
-        if use_supervision:
-            attr["is_collect"] = 0
-            attr["type"] = 0
+        attr["is_collect"] = 0
         return attr
     def gen_step():
         if not cid:
@@ -1803,9 +1799,7 @@ def traverse_walk(
         attr["pickcode"] = to_pickcode(attr["id"], "fa")
         attr["size"] = 0
         attr["sha1"] = ""
-        if use_supervision:
-            attr["is_collect"] = 0
-            attr["type"] = 0
+        attr["is_collect"] = 0
         return attr
 
     def gen_step():

@@ -4,6 +4,7 @@
 __all__ = ["P115Server", "P115SFTPHandle", "P115SFTPServer", "P115RequestHandler"]
 
 from functools import partial, update_wrapper
+from os import PathLike
 from socketserver import BaseRequestHandler, BaseServer, ThreadingTCPServer
 from time import sleep
 
@@ -37,8 +38,11 @@ def clean_response(func, /):
 
 class P115Server(ServerInterface):
 
-    def __init__(self, /, base_url: str):
-        self.fs = DavFS(base_url)
+    def __init__(self, /,
+        dbfile: str | PathLike, 
+        base_url: str = "http://localhost:8000", 
+    ):
+        self.fs = DavFS(dbfile=dbfile, base_url=base_url)
 
     def check_auth_password(self, username, password):
         return AUTH_SUCCESSFUL
@@ -138,11 +142,13 @@ class P115RequestHandler(BaseRequestHandler):
         client_address, 
         server, 
         *, 
+        dbfile: str | PathLike, 
         base_url: str = "http://localhost:8000", 
         server_key = None, 
     ):
         if not server_key:
             server_key = RSAKey.generate(1024)
+        self.dbfile = dbfile
         self.base_url = base_url
         self.server_key = server_key
         super().__init__(request, client_address, server)
@@ -152,7 +158,7 @@ class P115RequestHandler(BaseRequestHandler):
         transport = Transport(self.request)
         transport.add_server_key(self.server_key)
         transport.set_subsystem_handler("sftp", SFTPServer, P115SFTPServer)
-        server = P115Server(base_url=self.base_url)
+        server = P115Server(dbfile=self.dbfile, base_url=self.base_url)
         transport.start_server(server=server)
         channel = transport.accept()
         while transport.is_active():
@@ -162,6 +168,7 @@ class P115RequestHandler(BaseRequestHandler):
     def make_server(
         cls, 
         /, 
+        dbfile: str | PathLike, 
         base_url: str = "http://localhost:8000", 
         host: str = "0.0.0.0", 
         port: int = 8002, 
@@ -173,6 +180,6 @@ class P115RequestHandler(BaseRequestHandler):
         setattr(tcp_server_class, "allow_reuse_address", True)
         return tcp_server_class(
             (host, port), 
-            partial(cls, base_url=base_url, server_key=server_key), 
+            partial(cls, dbfile=dbfile, base_url=base_url, server_key=server_key), 
         )
 

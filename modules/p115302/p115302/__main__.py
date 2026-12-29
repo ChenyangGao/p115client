@@ -10,7 +10,7 @@ if __name__ == "__main__":
 __doc__ = """\
     ╭──────────────────────────── \x1b[31mWelcome to \x1b[1m115 302\x1b[0m ──────────────────────────────╮
     │                                                                              │
-    │  \x1b[1;35mmaintained by\x1b[0m \x1b[3;5;31m❤\x1b[0m     \x1b[32mChenyangGao \x1b[4;34mhttps://chenyanggao.github.io\x1b[0m               │
+    │  \x1b[1;35mmaintained by\x1b[0m \x1b[5;31m❤\x1b[0m     \x1b[32mChenyangGao \x1b[4;34mhttps://chenyanggao.github.io\x1b[0m               │
     │                                                                              │
     │                      \x1b[32mGithub      \x1b[4;34mhttps://github.com/ChenyangGao/p115client/\x1b[0m  │
     │                                                                              │
@@ -20,44 +20,56 @@ __doc__ = """\
     │                                                                              │
     ╰──────────────────────────────────────────────────────────────────────────────╯
 
-> 网盘：支持用 \x1b[3;36mid\x1b[0m、\x1b[3;36mpickcode\x1b[0m、\x1b[3;36msha1\x1b[0m 或 \x1b[3;36mpath\x1b[0m 查询（\x1b[1;3;31m此顺序即优先级从高到低\x1b[0m）
-> 分享：支持用 \x1b[3;36mid\x1b[0m 或 \x1b[3;36mpath\x1b[0m 查询（\x1b[1;3;31m即优先级\x1b[0m）
-> 参数：支持用 \x1b[3;36mrefresh\x1b[0m，于搜索 \x1b[3;36mpath\x1b[0m 或获取 \x1b[3;36m下载链接\x1b[0m 时忽略缓存（\x1b[1;3;31m强制刷新\x1b[0m）
+> 网盘：支持用 \x1b[36mid\x1b[0m、\x1b[36mpickcode\x1b[0m、\x1b[36msha1\x1b[0m 或 \x1b[36mpath\x1b[0m 查询（\x1b[1;3;31m此顺序即优先级从高到低\x1b[0m）
+> 分享：支持用 \x1b[36mid\x1b[0m 或 \x1b[36mpath\x1b[0m 查询（\x1b[1;3;31m即优先级\x1b[0m）
+> 参数：支持用 \x1b[36mrefresh\x1b[0m，于搜索 \x1b[36mpath\x1b[0m 或获取 \x1b[36m下载链接\x1b[0m 时忽略缓存（\x1b[1;3;31m强制刷新\x1b[0m）
+> 参数：支持用 \x1b[36mshare_id\x1b[0m，可获取共享中的文件，此时必须提供 \x1b[36mpickcode\x1b[0m
+> 参数：支持用 \x1b[36mtype\x1b[0m，可据此来决定用哪个接口获取下载链接
+
+    - 文档: \x1b[1m1\x1b[0m, \x1b[1m"doc"\x1b[0m, \x1b[1m"document"\x1b[0m
+    - 图片: \x1b[1m2\x1b[0m, \x1b[1m"img"\x1b[0m, \x1b[1m"image"\x1b[0m
+    - 音频: \x1b[1m3\x1b[0m, \x1b[1m"mus"\x1b[0m, \x1b[1m"music"\x1b[0m, \x1b[1m"aud"\x1b[0m, \x1b[1m"audio"\x1b[0m
+    - 视频: \x1b[1m4\x1b[0m, \x1b[1m"avi"\x1b[0m, \x1b[1m"vid"\x1b[0m, \x1b[1m"video"\x1b[0m, \x1b[1m"mov"\x1b[0m, \x1b[1m"movie"\x1b[0m
+    - 字幕: \x1b[1m16\x1b[0m, \x1b[1m"sub"\x1b[0m, \x1b[1m"subtitle"\x1b[0m
+    - 缩略图: \x1b[1m20\x1b[0m, \x1b[1m"pic"\x1b[0m, \x1b[1m"picture"\x1b[0m, \x1b[1m"thumb"\x1b[0m
+    - M3U8: \x1b[1m40\x1b[0m, \x1b[1m"m3u"\x1b[0m, \x1b[1m"m3u8"\x1b[0m
+    - 文件: \x1b[1m99\x1b[0m, \x1b[1m"file"\x1b[0m
+    - <自动确定>: \x1b[1m0\x1b[0m, \x1b[1m""\x1b[0m
 
 🌰 携带 sign
 
-通过命令行参数 -t/--token 指定令牌后，你就必须在请求时携带签名，即 \x1b[3;36msign\x1b[0m 参数
+通过命令行参数 -t/--token 指定令牌后，你就必须在请求时携带签名，即 \x1b[36msign\x1b[0m 参数
 计算方式为
 
-    \x1b[3;34mhashlib\x1b[0m.\x1b[3;31msha1\x1b[0m(\x1b[3;31mbytes\x1b[0m(f\x1b[32m"302@115-{\x1b[1;3;36mtoken\x1b[0m\x1b[32m}-{\x1b[1;3;36mt\x1b[0m\x1b[32m}-{\x1b[1;3;36mvalue\x1b[0m\x1b[32m}"\x1b[0m, \x1b[32m"utf-8"\x1b[0m)).\x1b[3;31mhexdigest\x1b[0m()
+    \x1b[34mhashlib\x1b[0m.\x1b[31msha1\x1b[0m(\x1b[31mbytes\x1b[0m(f\x1b[32m"302@115-{\x1b[1;3;36mtoken\x1b[0m\x1b[32m}-{\x1b[1;3;36mt\x1b[0m\x1b[32m}-{\x1b[1;3;36mvalue\x1b[0m\x1b[32m}"\x1b[0m, \x1b[32m"utf-8"\x1b[0m)).\x1b[31mhexdigest\x1b[0m()
 
 其中：
 
-    1. \x1b[3;36mtoken\x1b[0m 就是命令行所传入的令牌
-    2. \x1b[3;36mt\x1b[0m 为过期时间点（\x1b[1;3;31m默认值为 0，即永不过期\x1b[0m）
-    3. \x1b[3;36mvalue\x1b[0m 就是值，像这样的链接，优先级顺序为 \x1b[3;36mid\x1b[0m > \x1b[3;36mpickcode\x1b[0m > \x1b[3;36msha1\x1b[0m > \x1b[3;36mpath\x1b[0m
+    1. \x1b[36mtoken\x1b[0m 就是命令行所传入的令牌
+    2. \x1b[36mt\x1b[0m 为过期时间点（\x1b[1;3;31m默认值为 0，即永不过期\x1b[0m）
+    3. \x1b[36mvalue\x1b[0m 就是值，像这样的链接，优先级顺序为 \x1b[36mid\x1b[0m > \x1b[36mpickcode\x1b[0m > \x1b[36msha1\x1b[0m > \x1b[36mpath\x1b[0m
 
         \x1b[4;34mhttp://localhost:8000/{\x1b[1;3;36mpath\x1b[0m\x1b[4;34m}?id={\x1b[1;3;36mid\x1b[0m\x1b[4;34m}&pickcode={\x1b[1;3;36mpickcode\x1b[0m\x1b[4;34m}&sha1={\x1b[1;3;36msha1\x1b[0m\x1b[4;34m}\x1b[0m
 
 🌰 查询示例：
 
-    1. 查询 \x1b[3;36mid\x1b[0m 或 \x1b[3;36mpickcode\x1b[0m
+    1. 查询 \x1b[36mid\x1b[0m 或 \x1b[36mpickcode\x1b[0m
         \x1b[4;34mhttp://localhost:8000?id=2580033742990999218\x1b[0m
         \x1b[4;34mhttp://localhost:8000?id=e10yh25pbu8rxzlvx\x1b[0m
         \x1b[4;34mhttp://localhost:8000?pickcode=e10yh25pbu8rxzlvx\x1b[0m
-    2. 带（任意）名字查询 \x1b[3;36mid\x1b[0m 或 \x1b[3;36mpickcode\x1b[0m
+    2. 带（任意）名字查询 \x1b[36mid\x1b[0m 或 \x1b[36mpickcode\x1b[0m
         \x1b[4;34mhttp://localhost:8000/Cosmos.S01E01.1080p.AMZN.WEB-DL.DD+5.1.H.264-iKA.mkv?id=2580033742990999218\x1b[0m
         \x1b[4;34mhttp://localhost:8000/Cosmos.S01E01.1080p.AMZN.WEB-DL.DD+5.1.H.264-iKA.mkv?id=e10yh25pbu8rxzlvx\x1b[0m
         \x1b[4;34mhttp://localhost:8000/Cosmos.S01E01.1080p.AMZN.WEB-DL.DD+5.1.H.264-iKA.mkv?pickcode=e10yh25pbu8rxzlvx\x1b[0m
-    3. 查询 \x1b[3;36msha1\x1b[0m
+    3. 查询 \x1b[36msha1\x1b[0m
         \x1b[4;34mhttp://localhost:8000?sha1=8CFF99F115DBB5A1F4400A5CF08D136116C9A813\x1b[0m
         \x1b[4;34mhttp://localhost:8000/Cosmos.S01E01.1080p.AMZN.WEB-DL.DD+5.1.H.264-iKA.mkv?sha1=8CFF99F115DBB5A1F4400A5CF08D136116C9A813\x1b[0m
-    4. 查询 \x1b[3;36mpath\x1b[0m（不要有 \x1b[3;36mpickcode\x1b[0m、\x1b[3;36mid\x1b[0m 和 \x1b[3;36msha1\x1b[0m）
+    4. 查询 \x1b[36mpath\x1b[0m（不要有 \x1b[36mpickcode\x1b[0m、\x1b[36mid\x1b[0m 和 \x1b[36msha1\x1b[0m）
         \x1b[4;34mhttp://localhost:8000/盗火纪录片/06286 [国家地理] 宇宙时空之旅：未知世界 ／ Cosmos Possible Worlds/Cosmos.Possible.Worlds.S01.1080p.AMZN.WEBRip.DDP5.1.x264-iKA[rartv]/Cosmos.S01E01.1080p.AMZN.WEB-DL.DD+5.1.H.264-iKA.mkv\x1b[0m
-    5. 分享：查询 \x1b[3;36mid\x1b[0m（必须有 \x1b[3;36mshare_code\x1b[0m，可以是\x1b[1m分享码（自己的）\x1b[0m、\x1b[1m分享口令\x1b[0m或\x1b[1m分享链接\x1b[0m）
+    5. 分享：查询 \x1b[36mid\x1b[0m（必须有 \x1b[36mshare_code\x1b[0m，可以是\x1b[1m分享码（自己的）\x1b[0m、\x1b[1m分享口令\x1b[0m或\x1b[1m分享链接\x1b[0m）
         \x1b[4;34mhttp://localhost:8000?share_code=sw68md23w8m-q353&id=2580033742990999218\x1b[0m
         \x1b[4;34mhttp://localhost:8000/Cosmos.S01E01.1080p.AMZN.WEB-DL.DD+5.1.H.264-iKA.mkv?share_code=sw68md23w8m-q353&id=2580033742990999218\x1b[0m
-    6. 分享：查询 \x1b[3;36mpath\x1b[0m（不要有 \x1b[3;36mid\x1b[0m）
+    6. 分享：查询 \x1b[36mpath\x1b[0m（不要有 \x1b[36mid\x1b[0m）
         \x1b[4;34mhttp://localhost:8000/盗火纪录片/06286 [国家地理] 宇宙时空之旅：未知世界 ／ Cosmos Possible Worlds/Cosmos.Possible.Worlds.S01.1080p.AMZN.WEBRip.DDP5.1.x264-iKA[rartv]/Cosmos.S01E01.1080p.AMZN.WEB-DL.DD+5.1.H.264-iKA.mkv?share_code=sw68md23w8m-q353\x1b[0m
 """
 
@@ -71,7 +83,7 @@ parser.add_argument("-H", "--host", default="0.0.0.0", help="ip 或 hostname，�
 parser.add_argument("-P", "--port", default=8000, type=int, help="端口号，默认值：8000，如果为 0 则自动确定")
 parser.add_argument("-cu", "--cache-url", action="store_true", help="缓存下载链接")
 parser.add_argument("-d", "--debug", action="store_true", help="启用调试，会输出更详细信息")
-parser.add_argument("-uc", "--uvicorn-run-config-path", help="uvicorn 启动时的配置文件路径，会作为关键字参数传给 `uvicorn.run`，支持 JSON、YAML 或 TOML 格式，会根据扩展名确定，不能确定时视为 JSON")
+parser.add_argument("-uc", "--uvicorn-run-config-path", help="uvicorn 启动时的配置文件路径，会作为关键字参数传给 \x1b[36muvicorn.run\x1b[0m，支持 JSON、YAML 或 TOML 格式，会根据扩展名确定，不能确定时视为 JSON")
 parser.add_argument("-v", "--version", action="store_true", help="输出版本号")
 parser.add_argument("-l", "--license", action="store_true", help="输出授权信息")
 

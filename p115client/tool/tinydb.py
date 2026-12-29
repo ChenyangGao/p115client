@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # encoding: utf-8
 
-__all__ = ["tinydb_initdb", "tinydb_update", "tinydb_update_event"]
+__all__ = ["tinydb_update", "tinydb_update_event"]
 __doc__ = "这个模块提供了一些和更新小型数据库有关的函数"
 
 from collections.abc import Callable, Coroutine
@@ -10,53 +10,22 @@ from time import time
 from typing import overload, Any, Literal
 
 from iterutils import foreach, run_gen_step
-from sqlitetools import connect, execute, executescript, query, upsert_items
+from sqlitetools import connect, execute, query, upsert_items
 
 from .history import iter_history_once
 from .iterdir import iter_dirs
 from .life import iter_life_behavior_once
 from .querydb import P115QueryDB
-from .updatedb import locked_gen_step, updatedb, event_normalize_attr, wrap_async
+from .updatedb import (
+    locked_gen_step, updatedb, updatedb_initdb, event_normalize_attr, 
+    wrap_async, 
+)
 
 
 from ..client import P115Client
 
 
 _init_ts = int(time())
-
-
-def tinydb_initdb(con, /):
-    """执行一些 SQL 语句以初始化数据库，并返回游标
-    """
-    sql = """\
-PRAGMA journal_mode = WAL;
-PRAGMA auto_vacuum  = NONE;
-PRAGMA foreign_keys = OFF;
-PRAGMA synchronous  = NORMAL;
-
-CREATE TABLE IF NOT EXISTS data (
-    id INTEGER NOT NULL PRIMARY KEY,       -- 文件或目录的 id
-    parent_id INTEGER NOT NULL DEFAULT 0,  -- 上级目录的 id
-    name TEXT NOT NULL DEFAULT '',         -- 名字
-    sha1 TEXT NOT NULL DEFAULT '',         -- 文件 sha1 值
-    size INTEGER NOT NULL DEFAULT 0,       -- 文件大小
-    mtime INTEGER NOT NULL DEFAULT 0,      -- 数据更新时间（需由用户传入）
-    is_dir BOOLEAN AS (sha1 = ''),         -- 是否目录
-    is_alive BOOLEAN NOT NULL DEFAULT TRUE -- 是否存活
-);
-CREATE TABLE IF NOT EXISTS keystore (
-    key TEXT NOT NULL PRIMARY KEY,
-    val ANY NOT NULL
-);
-
-INSERT OR IGNORE INTO keystore VALUES ('last_history_id', 0);
-INSERT OR IGNORE INTO keystore VALUES ('last_update_history_ts', 0);
-INSERT OR IGNORE INTO keystore VALUES ('last_life_id', 0);
-INSERT OR IGNORE INTO keystore VALUES ('last_update_life_ts', 0);
-
-CREATE INDEX IF NOT EXISTS idx_data_pid_name ON data(parent_id, name);
-CREATE INDEX IF NOT EXISTS idx_data_mtime ON data(mtime);"""
-    return executescript(con, sql)
 
 
 @overload
@@ -111,7 +80,7 @@ def tinydb_update(
         client = P115Client(client)
     if isinstance(con, (bytes, str, PathLike)):
         con = connect(con or f"p115-tinydb-{client.user_id}.db")
-        tinydb_initdb(con)
+        updatedb_initdb(con)
     def gen_step():
         mtime: int = yield updatedb(
             client, 
@@ -204,7 +173,7 @@ def tinydb_update_event(
         client = P115Client(client)
     if isinstance(con, (bytes, str, PathLike)):
         con = connect(con or f"p115-tinydb-{client.user_id}.db")
-        tinydb_initdb(con)
+        updatedb_initdb(con)
     data = dict(query(con, "SELECT key, val FROM keystore"))
     seen: set[str] = set()
     seen_add = seen.add
@@ -286,6 +255,4 @@ def tinydb_update_event(
                 commit=True, 
             )
     return run_gen_step(gen_step, async_)
-
-# TODO: 存入的 id 类数据使用 str，包括 ancestors 中的
 

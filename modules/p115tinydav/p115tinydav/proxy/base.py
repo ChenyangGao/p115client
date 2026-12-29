@@ -4,13 +4,14 @@
 __all__ = ["DavFS"]
 
 import errno
-from os import stat_result
+from os import stat_result, PathLike
 from stat import S_IFDIR, S_IFREG, S_IFLNK
 from typing import cast
 from urllib.parse import quote
 
+from apsw import Connection, SQLITE_OPEN_READONLY
 from httpfile import HTTPFileReader
-from orjson import loads
+from p115client import P115QueryDB
 from urllib3_request import request
 
 
@@ -26,41 +27,25 @@ def raise_for_status(status: int, /):
 
 class DavFS:
 
-    def __init__(self, base_url: str = "http://localhost:8000"):
+    def __init__(
+        self, 
+        /, 
+        dbfile: str | PathLike, 
+        base_url: str = "http://localhost:8000", 
+    ):
         self.base_url = base_url.rstrip("/") + "/"
+        self.querydb = P115QueryDB(Connection(dbfile, flags=SQLITE_OPEN_READONLY))
 
     def make_url(self, /, path: str) -> str:
         return self.base_url + quote(path.lstrip("/"))
 
     def attr(self, /, path: str) -> dict:
-        resp = request(
-            self.make_url(path), 
-            "PROPFIND", 
-            params={"format": "json"}, 
-            headers={"Depth": "0"}, 
-            raise_for_status=False, 
-            parse=None, 
-        )
-        try:
-            raise_for_status(resp.status)
-            return loads(resp.read())[0]
-        finally:
-            resp.close()
+        id = self.querydb.get_id(path=path)
+        return self.querydb.get_attr(id)
 
     def listdir(self, /, path: str) -> list[dict]:
-        resp = request(
-            self.make_url(path), 
-            "PROPFIND", 
-            params={"format": "json"}, 
-            headers={"Depth": "1"}, 
-            raise_for_status=False, 
-            parse=None, 
-        )
-        try:
-            raise_for_status(resp.status)
-            return loads(resp.read())[1:]
-        finally:
-            resp.close()
+        id = self.querydb.get_id(path=path)
+        return list(self.querydb.iter_children(id))
 
     def mkdir(self, /, path: str):
         resp = request(
@@ -75,7 +60,7 @@ class DavFS:
         resp = request(
             self.make_url(src), 
             "COPY", 
-            headers={"Destination": self.make_url(dst), "Overwrite": "F"}, 
+            headers={"Destination": self.make_url(dst), "Overwrite": "F"}, # type: ignore
             raise_for_status=False, 
             parse=..., 
         )
@@ -85,7 +70,7 @@ class DavFS:
         resp = request(
             self.make_url(src), 
             "MOVE", 
-            headers={"Destination": self.make_url(dst), "Overwrite": "F"}, 
+            headers={"Destination": self.make_url(dst), "Overwrite": "F"}, # type: ignore
             raise_for_status=False, 
             parse=..., 
         )
@@ -104,15 +89,16 @@ class DavFS:
         return HTTPFileReader.open(
             self.get_url(path), 
             mode, 
-            headers={"user-agent": ""}, 
             request=request, 
+            headers={"user-agent": ""}, # type: ignore
         )
 
     def get_url(self, /, path: str) -> str:
+        id = self.querydb.get_id(path=path)
         resp = request(
             self.make_url(path), 
-            params={"file": 1}, 
-            headers={"user-agent": ""}, 
+            params={"file": 1, "id": id}, 
+            headers={"user-agent": ""}, # type: ignore
             raise_for_status=False, 
             parse=..., 
             follow_redirects=False, 

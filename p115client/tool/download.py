@@ -2,9 +2,8 @@
 # encoding: utf-8
 
 __all__ = [
-    "get_url", "get_pic_url", "get_doc_url", "get_image_url", "get_music_url", 
-    "get_video_url", "get_m3u8_urls", "get_sub_url", "get_sub_urls", "iter_urls", 
-    "iter_urls_for_subtitles", "download_file", "get_remaining_open_count", 
+    "get_url", "get_pic_url", "get_m3u8_urls", "get_sub_url", "get_sub_urls", 
+    "iter_urls", "iter_urls_for_subtitles", "download_file", "get_remaining_open_count", 
 ]
 __doc__ = "这个模块提供了一些和下载有关的函数"
 
@@ -35,6 +34,7 @@ from filewrap import (
     bio_chunk_iter, bio_chunk_async_iter, 
     bytes_to_chunk_iter, bytes_to_chunk_async_iter, 
 )
+from integer_tool import try_parse_int
 from iterutils import (
     chunked, map as do_map, chain_from_iterable, run_gen_step, 
     run_gen_step_iter, wrap_iter, wrap_aiter, with_iter_next, 
@@ -44,11 +44,12 @@ from p115pickcode import is_valid_pickcode
 
 from ..client import check_response, P115Client, P115OpenClient
 from ..const import RESOLUTION_MAP
-from ..exception import throw, P115AccessError
+from ..exception import throw, P115AccessError, P115FileTooBig, P115InvalidArgumentError
 from ..type import P115ID, P115URL, TaskResultTuple
 from ..util import share_extract_payload, is_valid_sha1
 from .attr import (
-    normalize_attr_simple, get_attr, get_info, get_id, share_get_id, _get_id, _get_pickcode, 
+    normalize_attr_simple, get_attr, get_info, get_id, share_get_id, 
+    type_of_attr, _get_id, _get_pickcode, 
 )
 from .iterdir import iter_files
 from .iter_nodes import iter_download_nodes
@@ -66,6 +67,8 @@ def get_url(
     share_code: str = "", 
     receive_code: str = "", 
     cid: int = 0, 
+    share_id: int = 0, 
+    type: int | str = "", 
     user_agent: str = "", 
     ensure_without_cookie_header: bool = False, 
     refresh: bool = False, 
@@ -85,6 +88,8 @@ def get_url(
     share_code: str = "", 
     receive_code: str = "", 
     cid: int = 0, 
+    share_id: int = 0, 
+    type: int | str = "", 
     user_agent: str = "", 
     ensure_without_cookie_header: bool = False, 
     refresh: bool = False, 
@@ -103,6 +108,8 @@ def get_url(
     share_code: str = "", 
     receive_code: str = "", 
     cid: int = 0, 
+    share_id: int = 0, 
+    type: int | str = "", 
     user_agent: str = "", 
     ensure_without_cookie_header: bool = False, 
     refresh: bool = False, 
@@ -213,6 +220,19 @@ def get_url(
     :param share_code: 分享码或链接
     :param receive_code: 接收码
     :param cid: 文件所在目录，用于辅助判断
+    :param share_id: 共享 id
+    :param type: 文件类型，以决定用什么接口
+
+        - 文档: `1`, `"doc"`, `"document"`
+        - 图片: `2`, `"img"`, `"image"`
+        - 音频: `3`, `"mus"`, `"music"`, `"aud"`, `"audio"`
+        - 视频: `4`, `"avi"`, `"vid"`, `"video"`, `"mov"`, `"movie"`
+        - 字幕: `16`, `"sub"`, `"subtitle"`
+        - 缩略图: `20`, `"pic"`, `"picture"`, `"thumb"`
+        - M3U8: `40`, `"m3u"`, `"m3u8"`
+        - 文件: `99`, `"file"`
+        - <自动确定>: `0`, `""`
+
     :param user_agent: 下载链接的请求头中的 "user-agent"
     :param ensure_without_cookie_header: 是否确保链接不需要 cookie 请求头
     :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 `id_to_dirnode` 中获取
@@ -226,7 +246,7 @@ def get_url(
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
 
-    def fetch_pic_url():
+    def fetch_pic_url(value, /):
         nonlocal size
         if size < 0:
             if isinstance(value, Mapping):
@@ -251,12 +271,12 @@ def get_url(
 
     is_open = app == "open" or not isinstance(client, P115Client)
     if share_code:
-        if is_open:
-            raise TypeError("open APIs can't get download link for share")
         def gen_step():
             assert isinstance(client, P115Client)
-            if url := (yield from fetch_pic_url()):
+            if url := (yield from fetch_pic_url(value)):
                 return url
+            if is_open:
+                raise TypeError("open APIs can't get download link for share")
             payload = dict(share_extract_payload(share_code))
             if receive_code:
                 payload["receive_code"] = receive_code
@@ -297,8 +317,8 @@ def get_url(
                     )
     else:
         def gen_step():
-            nonlocal app
-            if url := (yield from fetch_pic_url()):
+            nonlocal app, size, type
+            if url := (yield from fetch_pic_url(value)):
                 return url
             is_custom_pickcode = False
             attr: Mapping = {}
@@ -308,9 +328,11 @@ def get_url(
                 if not pickcode:
                     is_custom_pickcode = True
                     pickcode = _get_pickcode(client, attr)
+                if size < 0:
+                    size = attr.get("size", -1)
             elif isinstance(value, str) and is_valid_pickcode(value):
                 pickcode = value
-            else:
+            elif not share_id:
                 fid = yield get_id(
                     client, 
                     value=value, 
@@ -326,6 +348,8 @@ def get_url(
                 pickcode = ""
                 if isinstance(fid, P115ID):
                     attr = fid.__dict__
+                    if size < 0:
+                        size = attr.get("size", -1)
                     try:
                         pickcode = attr["pickcode"]
                     except KeyError:
@@ -333,10 +357,95 @@ def get_url(
                 if not pickcode:
                     pickcode = client.to_pickcode(fid)
                     is_custom_pickcode = True
+            else:
+                raise ValueError(f"As the `share_id` is not 0, please provide a valid `pickcode`: {value!r}")
+            if not type:
+                if not share_id and "name" not in attr:
+                    if is_open:
+                        attr = yield get_info(
+                            client, 
+                            pickcode, 
+                            id_to_dirnode=id_to_dirnode, 
+                            app=app, 
+                            async_=async_, # type: ignore
+                            **request_kwargs, 
+                        )
+                    else:
+                        attr = yield get_attr(
+                            client, 
+                            pickcode, 
+                            skim=True, 
+                            ensure_parent_id=True, 
+                            id_to_dirnode=id_to_dirnode, 
+                            app=app, 
+                            async_=async_, # type: ignore
+                            **request_kwargs, 
+                        )
+                    if attr.get("is_dir"):
+                        throw(errno.EISDIR, attr)
+                    size = attr["size"]
+                type = type_of_attr(attr)
+            elif isinstance(type, str):
+                type = type.lower()
+            try:
+                match try_parse_int(type):
+                    case 1 | "doc" | "document":
+                        if not is_open:
+                            if 0 <= size <= 1024 * 1024 * 200 and (
+                                app not in ("web", "desktop", "aps")
+                                or 0 <= size <= 1024 * 1024 * 110
+                            ):
+                                if not app:
+                                    app = "web" if size <= 1024 * 1024 * 110 else "android"
+                                return (yield cast(P115Client, client).download_url_doc(
+                                    pickcode, 
+                                    share_id=share_id, 
+                                    user_agent=user_agent, 
+                                    app=app, 
+                                    async_=async_, 
+                                    **request_kwargs, 
+                                ))
+                    case 3 | "mus" | "music" | "aud" | "audio":
+                        if not is_open:
+                            return (yield cast(P115Client, client).download_url_music(
+                                pickcode, 
+                                share_id=share_id, 
+                                user_agent=user_agent, 
+                                app=app, 
+                                async_=async_, 
+                                **request_kwargs, 
+                            ))
+                    case 4 | "avi" | "vid" | "video" | "mov" | "movie":
+                        return (yield client.download_url_video(
+                            pickcode, 
+                            share_id=share_id, 
+                            user_agent=user_agent, 
+                            app=app, 
+                            async_=async_, 
+                            **request_kwargs, 
+                        ))
+                    case 40 | "m3u" | "m3u8":
+                        return (yield client.download_url_video(
+                            pickcode, 
+                            share_id=share_id, 
+                            m3u8_first=True, 
+                            user_agent=user_agent, 
+                            app=app, 
+                            async_=async_, 
+                            **request_kwargs, 
+                        ))
+                    case 2 | "img" | "image" | 16 | "sub" | "subtitle" | 20 | "pic" | "picture" | "thumb":
+                        if not is_open:
+                            if size > 1024 * 1024 * 50:
+                                pass
+                            elif url := (yield from fetch_pic_url(attr)):
+                                return url
+            except (P115FileTooBig, P115InvalidArgumentError):
+                pass
             if app or is_open:
                 if ensure_without_cookie_header and not is_open and app in ("", "web", "desktop", "aps", "web2", "video"):
                     app = "web"
-                    if is_custom_pickcode:
+                    if not share_id and (is_custom_pickcode or not(0 <= size <= 1024 * 1024 * 200)):
                         attr = yield get_attr(
                             client, 
                             pickcode, 
@@ -344,13 +453,17 @@ def get_url(
                             async_=async_, # type: ignore
                             **request_kwargs, 
                         )
+                        if attr.get("is_dir"):
+                            throw(errno.EISDIR, attr)
+                        size = attr["size"]
                         pickcode = attr["pickcode"]
-                    if 0 <= attr.get("size", -1) <= 1024 * 1024 * 200:
+                    if 0 <= size <= 1024 * 1024 * 200:
                         request_kwargs["method"] = "GET"
                     else:
                         pickcode += ",0"
                 return client.download_url(
                     pickcode, 
+                    share_id=share_id, 
                     user_agent=user_agent, 
                     app=app, 
                     async_=async_, 
@@ -358,27 +471,38 @@ def get_url(
                 )
             else:
                 try:
+                    if attr.get("is_collect"):
+                        raise P115AccessError
                     url = yield client.download_url(
                         pickcode, 
+                        share_id=share_id, 
                         user_agent=user_agent, 
                         app="os_windows", 
                         async_=async_, 
                         **request_kwargs, 
                     )
                 except P115AccessError as e:
-                    if is_custom_pickcode or "size" not in attr:
-                        attr = yield get_attr(
-                            client, 
-                            pickcode, 
-                            skim=True, 
-                            async_=async_, # type: ignore
-                            **request_kwargs, 
-                        )
-                        pickcode = attr["pickcode"]
-                    if attr["size"] <= 1024 * 1024 * 200:
+                    if is_custom_pickcode or size < 0:
+                        if share_id:
+                            if not(0 <= size <= 1024 * 1024 * 200):
+                                raise
+                        else:
+                            attr = yield get_attr(
+                                client, 
+                                pickcode, 
+                                skim=True, 
+                                async_=async_, # type: ignore
+                                **request_kwargs, 
+                            )
+                            if attr.get("is_dir"):
+                                throw(errno.EISDIR, attr)
+                            size = attr["size"]
+                            pickcode = attr["pickcode"]
+                    if 0 <= size <= 1024 * 1024 * 200:
                         try:
                             url = yield client.download_url(
                                 pickcode, 
+                                share_id=share_id, 
                                 method="GET", 
                                 user_agent=user_agent, 
                                 app="web", 
@@ -390,6 +514,7 @@ def get_url(
                                 raise e from None
                             url = yield client.download_url(
                                 pickcode, 
+                                share_id=share_id, 
                                 method="GET", 
                                 user_agent=user_agent, 
                                 app="web2", 
@@ -399,6 +524,7 @@ def get_url(
                     elif ensure_without_cookie_header:
                         url = yield client.download_url(
                             attr["pickcode"]+",0", 
+                            share_id=share_id, 
                             user_agent=user_agent, 
                             app="web", 
                             async_=async_, 
@@ -407,6 +533,7 @@ def get_url(
                     else:
                         url = yield client.download_url(
                             pickcode, 
+                            share_id=share_id, 
                             user_agent=user_agent, 
                             app="web", 
                             async_=async_, 
@@ -542,213 +669,6 @@ def get_pic_url(
             check_response(resp)
             return get_urls(resp)
     return run_gen_step(gen_step, async_)
-
-
-@overload
-def get_doc_url(
-    client: str | PathLike | P115Client, 
-    pickcode: str | int | Mapping, 
-    user_agent: str = "", 
-    app: str = "web", 
-    *, 
-    async_: Literal[False] = False, 
-    **request_kwargs, 
-) -> P115URL:
-    ...
-@overload
-def get_doc_url(
-    client: str | PathLike | P115Client, 
-    pickcode: str | int | Mapping, 
-    user_agent: str = "", 
-    app: str = "web", 
-    *, 
-    async_: Literal[True], 
-    **request_kwargs, 
-) -> Coroutine[Any, Any, P115URL]:
-    ...
-def get_doc_url(
-    client: str | PathLike | P115Client, 
-    pickcode: str | int | Mapping, 
-    user_agent: str = "", 
-    app: str = "web", 
-    *, 
-    async_: Literal[False, True] = False, 
-    **request_kwargs, 
-) -> P115URL | Coroutine[Any, Any, P115URL]:
-    """获取文档的下载链接，仅允许文档，最大支持 200 MB
-
-    :param client: 115 客户端或 cookies
-    :param pickcode: 提取码或者 id
-    :param user_agent: 下载链接的请求头中的 "user-agent"
-    :param app: 使用指定 app（设备）的接口
-    :param async_: 是否异步
-    :param request_kwargs: 其它请求参数
-
-    :return: 链接
-    """
-    if isinstance(client, (str, PathLike)):
-        client = P115Client(client)
-    return client.download_url_doc(
-        _get_pickcode(client, pickcode), 
-        user_agent=user_agent, 
-        app=app, 
-        async_=async_, 
-        **request_kwargs, 
-    )
-
-
-@overload
-def get_image_url(
-    client: str | PathLike | P115Client, 
-    pickcode: str | int | Mapping, 
-    user_agent: str = "", 
-    *, 
-    async_: Literal[False] = False, 
-    **request_kwargs, 
-) -> P115URL:
-    ...
-@overload
-def get_image_url(
-    client: str | PathLike | P115Client, 
-    pickcode: str | int | Mapping, 
-    user_agent: str = "", 
-    *, 
-    async_: Literal[True], 
-    **request_kwargs, 
-) -> Coroutine[Any, Any, P115URL]:
-    ...
-def get_image_url(
-    client: str | PathLike | P115Client, 
-    pickcode: str | int | Mapping, 
-    user_agent: str = "", 
-    *, 
-    async_: Literal[False, True] = False, 
-    **request_kwargs, 
-) -> P115URL | Coroutine[Any, Any, P115URL]:
-    """获取图片的下载链接，仅允许图片
-
-    :param client: 115 客户端或 cookies
-    :param pickcode: 提取码或者 id
-    :param user_agent: 下载链接的请求头中的 "user-agent"
-    :param async_: 是否异步
-    :param request_kwargs: 其它请求参数
-
-    :return: 链接
-    """
-    if isinstance(client, (str, PathLike)):
-        client = P115Client(client)
-    return client.download_url_image(
-        _get_pickcode(client, pickcode), 
-        user_agent=user_agent, 
-        async_=async_, 
-        **request_kwargs, 
-    )
-
-
-@overload
-def get_music_url(
-    client: str | PathLike | P115Client, 
-    pickcode: str | int | Mapping, 
-    app: str = "android", 
-    *, 
-    async_: Literal[False] = False, 
-    **request_kwargs, 
-) -> P115URL:
-    ...
-@overload
-def get_music_url(
-    client: str | PathLike | P115Client, 
-    pickcode: str | int | Mapping, 
-    app: str = "android", 
-    *, 
-    async_: Literal[True], 
-    **request_kwargs, 
-) -> Coroutine[Any, Any, P115URL]:
-    ...
-def get_music_url(
-    client: str | PathLike | P115Client, 
-    pickcode: str | int | Mapping, 
-    app: str = "android", 
-    *, 
-    async_: Literal[False, True] = False, 
-    **request_kwargs, 
-) -> P115URL | Coroutine[Any, Any, P115URL]:
-    """获取音乐的下载链接，仅允许音乐
-
-    :param client: 115 客户端或 cookies
-    :param pickcode: 提取码或者 id
-    :param app: 使用指定 app（设备）的接口
-    :param async_: 是否异步
-    :param request_kwargs: 其它请求参数
-
-    :return: 链接
-    """
-    if isinstance(client, (str, PathLike)):
-        client = P115Client(client)
-    return client.download_url_music(
-        _get_pickcode(client, pickcode), 
-        app=app, 
-        async_=async_, 
-        **request_kwargs, 
-    )
-
-
-@overload
-def get_video_url(
-    client: str | PathLike | P115Client | P115OpenClient, 
-    pickcode: str | int | Mapping, 
-    m3u8_first: bool = False, 
-    user_agent: str = "", 
-    app: str = "android", 
-    *, 
-    async_: Literal[False] = False, 
-    **request_kwargs, 
-) -> P115URL:
-    ...
-@overload
-def get_video_url(
-    client: str | PathLike | P115Client | P115OpenClient, 
-    pickcode: str | int | Mapping, 
-    m3u8_first: bool = False, 
-    user_agent: str = "", 
-    app: str = "android", 
-    *, 
-    async_: Literal[True], 
-    **request_kwargs, 
-) -> Coroutine[Any, Any, P115URL]:
-    ...
-def get_video_url(
-    client: str | PathLike | P115Client | P115OpenClient, 
-    pickcode: str | int | Mapping, 
-    m3u8_first: bool = False, 
-    user_agent: str = "", 
-    app: str = "android", 
-    *, 
-    async_: Literal[False, True] = False, 
-    **request_kwargs, 
-) -> P115URL | Coroutine[Any, Any, P115URL]:
-    """获取视频的下载链接，仅允许视频
-
-    :param client: 115 客户端或 cookies
-    :param pickcode: 提取码或者 id
-    :param m3u8_first: 是否优先返回 m3u8 链接
-    :param user_agent: 下载链接的请求头中的 "user-agent"
-    :param app: 使用指定 app（设备）的接口
-    :param async_: 是否异步
-    :param request_kwargs: 其它请求参数
-
-    :return: 链接
-    """
-    if isinstance(client, (str, PathLike)):
-        client = P115Client(client)
-    return client.download_url_video(
-        _get_pickcode(client, pickcode), 
-        m3u8_first=m3u8_first, 
-        user_agent=user_agent, 
-        app=app, 
-        async_=async_, 
-        **request_kwargs, 
-    )
 
 
 @overload
@@ -1480,4 +1400,3 @@ def get_remaining_open_count(
             return len(cache)
     return run_gen_step(gen_step, async_)
 
-# TODO: 实现一个 get_media_url 函数，根据文件名，自动分发具体到函数以获取 url，如果都不行，就退化到 client.download_url

@@ -2,7 +2,7 @@
 # encoding: utf-8
 
 __all__ = [
-    "updatedb_initdb", "updatedb", "updatedb_event_iter", 
+    "updatedb_initdb", "updatedb_fs_event_switch", "updatedb", "updatedb_event_iter", 
 ]
 __doc__ = "这个模块提供了一些和更新数据库有关的函数"
 
@@ -74,58 +74,9 @@ def event_normalize_attr(event: dict, /) -> dict:
     }
 
 
-def updatedb_initdb(con, /):
-    """初始化数据库，然后返回游标
-    """
-    sql = """\
-PRAGMA journal_mode = WAL;
-PRAGMA auto_vacuum  = NONE;
-PRAGMA foreign_keys = OFF;
-PRAGMA synchronous  = NORMAL;
-
--- data 表，用来保存数据
-CREATE TABLE IF NOT EXISTS data (
-    id INTEGER NOT NULL PRIMARY KEY,       -- 文件或目录的 id
-    parent_id INTEGER NOT NULL DEFAULT 0,  -- 上级目录的 id
-    name TEXT NOT NULL DEFAULT '',         -- 名字
-    sha1 TEXT NOT NULL DEFAULT '',         -- 文件 sha1 值
-    size INTEGER NOT NULL DEFAULT 0,       -- 文件大小
-    mtime INTEGER NOT NULL DEFAULT 0,      -- 数据更新时间
-    is_dir BOOLEAN AS (sha1 = ''),         -- 是否目录
-    is_alive BOOLEAN NOT NULL DEFAULT TRUE -- 是否存活
-);
-
--- life 表，用来保存操作事件
-CREATE TABLE IF NOT EXISTS life (
-    id INTEGER NOT NULL PRIMARY KEY, -- 文件或目录的 id
-    data JSON NOT NULL, -- 数据
-    ctime TIMESTAMP DEFAULT (unixepoch('subsec')) -- 创建时间
-);
-
--- history 表，用来保存历史记录
-CREATE TABLE IF NOT EXISTS history (
-    id INTEGER NOT NULL PRIMARY KEY, -- 文件或目录的 id
-    data JSON NOT NULL, -- 数据
-    ctime TIMESTAMP DEFAULT (unixepoch('subsec')) -- 创建时间
-);
-
--- fs_event 表，用来保存文件系统变更（由 data 表触发）
-CREATE TABLE IF NOT EXISTS fs_event (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, -- 事件 id
-    event TEXT NOT NULL,                  -- 事件类型：add（增）、remove（删）、rename（改名）、move（移动）
-    file_id INTEGER NOT NULL,             -- 文件或目录的 id，此 id 必在 `data` 表中
-    pid0 INTEGER NOT NULL DEFAULT -1,     -- 变更前上级目录的 id
-    pid1 INTEGER NOT NULL DEFAULT -1,     -- 变更后上级目录的 id
-    name0 TEXT NOT NULL DEFAULT '',       -- 变更前的名字
-    name1 TEXT NOT NULL DEFAULT '',       -- 变更后的名字
-    ctime TIMESTAMP DEFAULT (unixepoch('subsec')) -- 创建时间
-);
-
--- 索引
-CREATE INDEX IF NOT EXISTS idx_data_pid_name ON data(parent_id, name);
-CREATE INDEX IF NOT EXISTS idx_data_mtime ON data(mtime);
-CREATE INDEX IF NOT EXISTS idx_fs_event_ctime ON fs_event(ctime);
-
+def updatedb_fs_event_switch(con, /, turn_on: bool = True):
+    if turn_on:
+        sql = """\
 -- data 表发生插入
 CREATE TRIGGER IF NOT EXISTS trg_data_insert
 AFTER INSERT ON data
@@ -174,7 +125,92 @@ BEGIN
         WHERE OLD.name != NEW.name
     );
 END;"""
+    else:
+        sql = """\
+DROP TRIGGER IF EXISTS trg_data_insert;
+DROP TRIGGER IF EXISTS trg_data_revoke;
+DROP TRIGGER IF EXISTS trg_data_remove;
+DROP TRIGGER IF EXISTS trg_data_change;
+"""
     return executescript(con, sql)
+
+
+def updatedb_initdb(con, /, turn_on_fs_event: None | bool = True):
+    """初始化数据库，然后返回游标
+    """
+    sql = """\
+PRAGMA journal_mode = WAL;
+PRAGMA auto_vacuum  = NONE;
+PRAGMA foreign_keys = OFF;
+PRAGMA synchronous  = NORMAL;
+
+-- data 表，用来保存数据
+CREATE TABLE IF NOT EXISTS data (
+    id INTEGER NOT NULL PRIMARY KEY,       -- 文件或目录的 id
+    parent_id INTEGER NOT NULL DEFAULT 0,  -- 上级目录的 id
+    name TEXT NOT NULL DEFAULT '',         -- 名字
+    sha1 TEXT NOT NULL DEFAULT '',         -- 文件 sha1 值
+    size INTEGER NOT NULL DEFAULT 0,       -- 文件大小
+    mtime INTEGER NOT NULL DEFAULT 0,      -- 数据更新时间
+    is_dir BOOLEAN AS (sha1 = ''),         -- 是否目录
+    is_collect INTEGER NOT NULL DEFAULT 0, -- 是否被和谐
+    is_alive BOOLEAN NOT NULL DEFAULT TRUE,-- 是否存活
+    extra JSON DEFAULT NULL                -- 附加数据
+);
+
+-- data 表，用来保存软链接数据
+CREATE TABLE IF NOT EXISTS link (
+    id INTEGER NOT NULL,                   -- 引用的文件或目录 id
+    parent_id INTEGER NOT NULL DEFAULT 0,  -- 上级目录的 id
+    name TEXT NOT NULL DEFAULT ''          -- 名字
+);
+
+-- fs_event 表，用来保存文件系统变更（由 data 表触发）
+CREATE TABLE IF NOT EXISTS fs_event (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, -- 事件 id
+    event TEXT NOT NULL,                  -- 事件类型：add（增）、remove（删）、rename（改名）、move（移动）
+    file_id INTEGER NOT NULL,             -- 文件或目录的 id，此 id 必在 `data` 表中
+    pid0 INTEGER NOT NULL DEFAULT -1,     -- 变更前上级目录的 id
+    pid1 INTEGER NOT NULL DEFAULT -1,     -- 变更后上级目录的 id
+    name0 TEXT NOT NULL DEFAULT '',       -- 变更前的名字
+    name1 TEXT NOT NULL DEFAULT '',       -- 变更后的名字
+    ctime TIMESTAMP DEFAULT (unixepoch('subsec')) -- 创建时间
+);
+
+-- keystore 表，存储一些配置或环境数据
+CREATE TABLE IF NOT EXISTS keystore (
+    key TEXT NOT NULL PRIMARY KEY,
+    val ANY NOT NULL
+);
+
+INSERT OR IGNORE INTO keystore VALUES ('last_history_id', 0);
+INSERT OR IGNORE INTO keystore VALUES ('last_update_history_ts', 0);
+INSERT OR IGNORE INTO keystore VALUES ('last_life_id', 0);
+INSERT OR IGNORE INTO keystore VALUES ('last_update_life_ts', 0);
+
+-- life 表，用来保存操作事件
+CREATE TABLE IF NOT EXISTS life (
+    id INTEGER NOT NULL PRIMARY KEY, -- 文件或目录的 id
+    data JSON NOT NULL, -- 数据
+    ctime TIMESTAMP DEFAULT (unixepoch('subsec')) -- 创建时间
+);
+
+-- history 表，用来保存历史记录
+CREATE TABLE IF NOT EXISTS history (
+    id INTEGER NOT NULL PRIMARY KEY, -- 文件或目录的 id
+    data JSON NOT NULL, -- 数据
+    ctime TIMESTAMP DEFAULT (unixepoch('subsec')) -- 创建时间
+);
+
+-- 索引
+CREATE INDEX IF NOT EXISTS idx_data_pid_name ON data(parent_id, name);
+CREATE INDEX IF NOT EXISTS idx_data_mtime ON data(mtime);
+CREATE INDEX IF NOT EXISTS idx_fs_event_ctime ON fs_event(ctime);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_link_pid_name ON link(parent_id, name);
+"""
+    executescript(con, sql)
+    if turn_on_fs_event is not None:
+        updatedb_fs_event_switch(con, turn_on_fs_event)
 
 
 @overload
@@ -249,7 +285,7 @@ def updatedb_dir(
                         con, 
                         batch, 
                         extras=None if only_alive else {"is_alive": True}, 
-                        fields=("id", "parent_id", "name", "sha1", "size", "mtime"), 
+                        fields=("id", "parent_id", "name", "sha1", "size", "mtime", "is_collect"), 
                         commit=True, 
                     )
                     if ids:
@@ -372,6 +408,7 @@ def updatedb(
             with with_iter_next(chunked(traverse_tree(
                 client, 
                 cid, 
+                use_supervision=True, 
                 id_to_dirnode=..., 
                 async_=async_, 
                 **request_kwargs, 
@@ -384,7 +421,7 @@ def updatedb(
                         con, 
                         batch, 
                         extras=extra, 
-                        fields=("id", "parent_id", "name", "sha1", "size"), 
+                        fields=("id", "parent_id", "name", "sha1", "size", "is_collect"), 
                         commit=True, 
                     )
             sql = """\
@@ -575,4 +612,3 @@ def updatedb_event_iter(
     return run_gen_step_iter(gen_step, async_)
 
 # TODO: 实现 p115updatedb 模块的行为，然后将其删除
-

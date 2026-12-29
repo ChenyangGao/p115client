@@ -3,7 +3,7 @@
 
 __all__ = ["P115FS"]
 
-from os import stat_result
+from os import stat_result, PathLike
 from posixpath import commonpath, join as joinpath, normpath
 from stat import filemode, S_IFDIR
 from time import gmtime, localtime, strftime, time
@@ -416,13 +416,14 @@ class P115FS:
     def make_server(
         cls, 
         /, 
+        dbfile: str | PathLike, 
         base_url: str = "http://localhost:8000", 
         host: str = "0.0.0.0", 
         port: int = 8001, 
         authorizer = None, 
         ftpserver_class: type[FTPServer] = FTPServer, 
     ):
-        _P115FTPHandler.davfs = DavFS(base_url)
+        _P115FTPHandler.davfs = DavFS(dbfile=dbfile, base_url=base_url)
         if authorizer is None:
             authorizer = DummyAuthorizer()
             authorizer.add_anonymous("/", perm="elradfmw")

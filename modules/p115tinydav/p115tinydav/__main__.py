@@ -113,19 +113,30 @@ def main(argv: None | list[str] = None, /):
     print(__doc__)
 
     import logging
+    from os import fsdecode
     from _thread import start_new_thread
 
     base_url = f"http://{run_config["host"]}:{run_config["port"]}"
     log_level = logging.DEBUG if args.debug else logging.INFO
+    dbfile = args.dbfile
+    dbfile = fsdecode(dbfile)
+    if not dbfile:
+        dbfile = f"p115tinydav-{client.user_id}.db"
 
+    last_port = run_config["port"]
     if "--ftp" in argv:
         from p115tinydav.proxy import ftp
 
         ftp_port = args.ftp
         if ftp_port is None or ftp_port < 0:
-            ftp_port = get_available_port(8001)
+            last_port = ftp_port = get_available_port(last_port+1)
         ftp.logger.level = log_level
-        ftp_server = ftp.P115FS.make_server(base_url, host=run_config["host"], port=ftp_port)
+        ftp_server = ftp.P115FS.make_server(
+            dbfile=dbfile, 
+            base_url=base_url, 
+            host=run_config["host"], 
+            port=ftp_port, 
+        )
         host, port = ftp_server.address
         print(f"\x1b[1;5;36mFTP\x1b[0m server running on \x1b[4;34mftp://{host}:{port}\x1b[0m")
         start_new_thread(ftp_server.serve_forever, ())
@@ -135,9 +146,14 @@ def main(argv: None | list[str] = None, /):
 
         sftp_port = args.sftp
         if sftp_port is None or sftp_port < 0:
-            sftp_port = get_available_port(8002)
+            last_port = sftp_port = get_available_port(last_port+1)
         sftp.logger.level = log_level
-        sftp_server = sftp.P115RequestHandler.make_server(base_url, host=run_config["host"], port=sftp_port)
+        sftp_server = sftp.P115RequestHandler.make_server(
+            dbfile=dbfile, 
+            base_url=base_url, 
+            host=run_config["host"], 
+            port=sftp_port, 
+        )
         host, port = sftp_server.server_address
         print(f"\x1b[1;5;36mSFTP\x1b[0m server running on \x1b[4;34msftp://{host}:{port}\x1b[0m")
         start_new_thread(sftp_server.serve_forever, ())
@@ -146,7 +162,9 @@ def main(argv: None | list[str] = None, /):
         from p115tinydav.proxy import fuse
 
         fuse.logger.level = log_level
-        start_new_thread(lambda: fuse.P115FuseOperations(base_url).run_forever(
+        start_new_thread(lambda: fuse.P115FuseOperations(
+            dbfile=dbfile, base_url=base_url, 
+        ).run_forever(
             args.fuse, 
             foreground=True, 
             max_readahead=0, 
@@ -157,7 +175,7 @@ def main(argv: None | list[str] = None, /):
 
     app = make_application(
         client, 
-        dbfile=args.dbfile, 
+        dbfile=dbfile, 
         debug=args.debug, 
         cache_url=not args.not_cache_url, 
         proxy_file=args.proxy_file, 
