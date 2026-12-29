@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 __all__ = ["IDOrPathType", "P115PathBase", "P115FileSystemBase"]
+__doc__ = "这个模块提供了文件系统的基础类"
 
 from abc import ABC, abstractmethod
 from asyncio import Lock as AsyncLock

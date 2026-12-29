@@ -6,9 +6,10 @@ __all__ = [
     "P115AuthenticationError", "P115BusyOSError", "P115DataError", 
     "P115FileNotFoundError", "P115DownloadFileNotFoundError", 
     "P115OperationalError", "P115FileTooBig", "P115ExceededError", 
-    "P115InvalidArgumentError", "P115NoSpaceError", "P115NotSupportedError", 
-    "P115LoginError", "P115AccessTokenError", "P115OpenAppAuthLimitExceeded", 
-    "P115BadDownloadUrl", "P115BadFile", "error", "throw", "errno2error", 
+    "P115InvalidArgumentError", "P115WrongFileTypeError", "P115NoSpaceError", 
+    "P115NotSupportedError", "P115LoginError", "P115AccessTokenError", 
+    "P115OpenAppAuthLimitExceeded", "P115BadDownloadUrl", "P115BadFile", 
+    "error", "throw", "errno2error", 
 ]
 __doc__ = "各种异常类和相关的帮助函数"
 
@@ -111,6 +112,11 @@ class P115ExceededError(P115OperationalError, PermissionError):
 
 class P115InvalidArgumentError(P115OperationalError, ValueError):
     """参数错误
+    """
+
+
+class P115WrongFileTypeError(P115InvalidArgumentError):
+    """文件类型错误
     """
 
 

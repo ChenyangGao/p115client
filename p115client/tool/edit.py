@@ -717,7 +717,7 @@ def update_name(
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
-) -> dict:
+) -> dict[int, str]:
     ...
 @overload
 def update_name(
@@ -729,7 +729,7 @@ def update_name(
     *, 
     async_: Literal[True], 
     **request_kwargs, 
-) -> Coroutine[Any, Any, dict]:
+) -> Coroutine[Any, Any, dict[int, str]]:
     ...
 def update_name(
     client: str | PathLike | P115Client, 
@@ -740,7 +740,7 @@ def update_name(
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
-) -> dict | Coroutine[Any, Any, dict]:
+) -> dict[int, str] | Coroutine[Any, Any, dict[int, str]]:
     """批量给文件或目录设置名字
 
     .. note::
@@ -749,6 +749,7 @@ def update_name(
         下面的代码，支持批量修改某个目录树下的所有名字：
 
         .. code:: python
+
             from collections.abc import Callable
             from p115client import P115Client
             from p115client.tool import *
@@ -1849,6 +1850,7 @@ def batch_move(
 
 # TODO: 当 flatten=True 时，可以像 batch_delete_files 一样进行一些优化，而不必最先获取文件列表
 # TODO: 还应该支持，当目标存在同名文件时，允许：1) 跳过 2) 替换 3) 共存
+# TODO: 换成 iter_download_nodes 以加快运行速度，每次获取一批即可
 @overload
 def batch_move_files(
     client: str | PathLike | P115Client | P115OpenClient, 

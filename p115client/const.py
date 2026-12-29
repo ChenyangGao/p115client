@@ -1490,13 +1490,25 @@ OPEN_APP_IDS: Final[dict[int, str]] = {
     100198051: "Moon VR Player", 
 }
 
-#: 分辨率和编号
-RESOLUTION_MAP: dict = {
+#: 分辨率和编号的对应
+RESOLUTION_MAP: dict[int | str, str | int] = {
+    # definition_index => name
       1: "SD", # 标清，约为 480P
       3: "HD", # 超清，约为 720P
       4: "UD", # 1080P
       5: "BD", # 4K
-    100: "YH", # 原画，尺寸和原始的相同
+    100: "YH", # 原画，原始尺寸
+    # name => definition_index
+    "3G": 1, 
+    "SD": 1, 
+    "HD": 3, 
+    "UD": 4, 
+    "BD": 5, 
+    "YH": 100, 
+    # bandwidth => definition_index
+    800000  : 1, 
+    1800000 : 3, 
+    3000000 : 4, 
+    7500000 : 5, 
+    15000000: 100, 
 }
-RESOLUTION_MAP.update([(v, k) for k, v in RESOLUTION_MAP.items()])
-

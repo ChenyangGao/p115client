@@ -68,7 +68,6 @@ def get_url(
     cid: int = 0, 
     user_agent: str = "", 
     ensure_without_cookie_header: bool = False, 
-    is_video: bool = False, 
     refresh: bool = False, 
     id_to_dirnode: EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] | None = None, 
     app: str = "", 
@@ -88,7 +87,6 @@ def get_url(
     cid: int = 0, 
     user_agent: str = "", 
     ensure_without_cookie_header: bool = False, 
-    is_video: bool = False, 
     refresh: bool = False, 
     id_to_dirnode: EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] | None = None, 
     app: str = "", 
@@ -107,7 +105,6 @@ def get_url(
     cid: int = 0, 
     user_agent: str = "", 
     ensure_without_cookie_header: bool = False, 
-    is_video: bool = False, 
     refresh: bool = False, 
     id_to_dirnode: EllipsisType | MutableMapping[int | tuple[str, int], tuple[str, int] | int] | None = None, 
     app: str = "", 
@@ -118,9 +115,97 @@ def get_url(
     """获取文件的下载链接
 
     .. tip::
+        对于你网盘中的文件，当 ``app=""``，则会自动尝试多个接口，获取下载链接
+
         - 文件 <= 50 MB，只要有 ``sha1``，就能下载，无论是否在自己网盘，此时可视同图片
         - 文件 <= 200 MB，无论文件是否永久删除，还是封禁，都能获取下载链接
-        - 文件 > 200 MB，要么没有被删除（``app="web"``），要么未被封禁（``app="os_windows"``），都能获取下载链接
+        - 文件 > 200 MB，要么没有被删除（``app="web"``），要么未被封禁（``app="os_windows"``），才能被获取下载链接
+
+    .. tip::
+        获取的下载链接在使用时，请求头中的 "user-agent" 往往还要求与获取它时的 "user-agent" 一致，下面是一个 HTTP 服务，可以在命令行中打印来自请求的 "user-agent"
+
+        .. code:: python
+
+            from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+            from socket import socket, AF_INET, SOCK_DGRAM
+
+            def get_local_ip():
+                try:
+                    with socket(AF_INET, SOCK_DGRAM) as sock:
+                        sock.connect(("8.8.8.8", 80))
+                        return sock.getsockname()[0]
+                except Exception:
+                    return "localhost"
+
+            class UAHandler(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    ip, port = self.client_address[:2]
+                    forwarded = self.headers.get("x-forwarded-for", "").split(",")[0].strip()
+                    source = f"{forwarded} (proxy {ip}:{port})" if forwarded else f"{ip}:{port}"
+                    ua = self.headers.get("user-agent", "")
+                    print(f"[{source}] {ua!r}", flush=True)
+                    self.send_response(204) 
+                    self.end_headers()
+
+                def log_message(self, format, *args):
+                    pass
+
+            if __name__ == "__main__":
+                server = ThreadingHTTPServer(("0.0.0.0", 0), UAHandler)
+                port = server.server_address[1]
+                print(f"User-Agent detecting server: http://{get_local_ip()}:{port}", flush=True)
+                try:
+                    server.serve_forever()
+                except KeyboardInterrupt:
+                    print("\\nserver has been stopped")
+                finally:
+                    server.server_close()
+
+    .. note::
+        获取的直链中，路径中最后的那部分是文件名，而一部分查询参数的解释如下：
+
+        - ``c``: 单个文件允许同时打开的次数，如果为 0 或者空，则不限次数
+        - ``f``: 大概是请求时要求携带的请求头
+
+            - 如果为 0 或空，则无要求
+            - 如果为 1，则需要 "user-agent"（必须和获取直链时的 "user-agent" 一致）
+            - 如果为 3，则需要 "user-agent"（必须和获取直链时的 "user-agent" 一致）和 "cookie"（就是获取直链时的 "set-cookie" 响应头）
+
+        - ``uc``: 所有文件允许同时打开的次数，如果为 0 或者空，则不限次数
+        - ``t``: 过期时间戳
+        - ``s``: 大概是分片大小
+        - ``us``: 大概是上传时的分片大小
+        - ``u``: 用户 id
+        - ``k``: 签名，防止伪造
+        - ``d``: 一组信息的拼合，例如 "vip-374753069-a7una9pmg47iahfyr-1-0"，前三个，大概分别是 账号类型（是不是vip）、某个时间戳、pickcode
+
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | 请求     | 方法                                  | 打开时的约束                          | 大小上限 |
+        +==========+=======================================+=======================================+==========+
+        | GET      | ``P115Client.fs_image``               | "c=2&f=1" or "c=0&f=1"                |          |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | GET      | ``P115Client.client.fs_document``     | "c=0&f=0&uc=0"                        | 110MB    |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | GET      | ``P115Client.client.fs_document_app`` | "c=0&f=1"                             | 200MB    |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | GET      | ``P115Client.fs_music``               | "c=4&f=0" or "c=0&f=0"                |          |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | GET      | ``P115Client.fs_music_app``           | "c=4&f=0" or "c=0&f=0"                |          |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | GET      | ``P115Client.fs_video``               | "c=0&f=1"                             |          |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | POST     | ``P115Client.fs_video_app``           | "c=0&f=1"                             |          |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | POST     | ``P115Client.download_url_app``       | "c=2&f=1"                             |          |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | GET      | ``P115Client.download_url_web``       | "c=2&f=1"                             | 200MB    |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | POST     | ``P115Client.download_url_web``       | "c=2&f=3"                             |          |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | GET,POST | ``P115Client.download_url_web2``      | "c=2&f=3"                             | 200MB    |
+        +----------+---------------------------------------+---------------------------------------+----------+
+        | POST     | ``P115Client.*_get_pic_url[2]``       |                                       | 50MB     |
+        +----------+---------------------------------------+---------------------------------------+----------+
 
     :param client: 115 客户端或 cookies
     :param value: 文件的 id, pickcode, sha1, path, name 其一
@@ -128,9 +213,8 @@ def get_url(
     :param share_code: 分享码或链接
     :param receive_code: 接收码
     :param cid: 文件所在目录，用于辅助判断
-    :param user_agent: 下载链接的请求头中的 User-Agent
+    :param user_agent: 下载链接的请求头中的 "user-agent"
     :param ensure_without_cookie_header: 是否确保链接不需要 cookie 请求头
-    :param is_video: 是否视为视频，若是会调用专门接口
     :param refresh: 是否刷新。如果为 True，则会执行网络请求以查询；如果为 False，则直接从 `id_to_dirnode` 中获取
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典    
     :param app: 使用指定 app（设备）的接口，若为 ""，则会自动确定
@@ -249,18 +333,6 @@ def get_url(
                 if not pickcode:
                     pickcode = client.to_pickcode(fid)
                     is_custom_pickcode = True
-            if is_video:
-                try:
-                    return (yield client.download_url(
-                        pickcode, 
-                        user_agent=user_agent, 
-                        is_video=True, 
-                        app=app, 
-                        async_=async_, 
-                        **request_kwargs, 
-                    ))
-                except FileNotFoundError:
-                    pass
             if app or is_open:
                 if ensure_without_cookie_header and not is_open and app in ("", "web", "desktop", "aps", "web2", "video"):
                     app = "web"
@@ -399,7 +471,7 @@ def get_pic_url(
         不仅限于图片，每个文件必须限制在 50 MB 以内（含）
 
     :param client: 115 客户端或 cookies
-    :param sha1: 图片的 sha1 或 f"{bucket}_{object}"（`bucket` 是所在存储桶， `object`是对象 id）
+    :param sha1: 图片的 sha1 或 ``f"{bucket}_{object}"`` （``bucket`` 是所在存储桶， ``object`` 是对象 id）
     :param select: 选择使用某个接口
 
         - "life_v1": 调用 ``P115Client.life_get_pic_url``
@@ -507,7 +579,7 @@ def get_doc_url(
 
     :param client: 115 客户端或 cookies
     :param pickcode: 提取码或者 id
-    :param user_agent: 下载链接的请求头中的 User-Agent
+    :param user_agent: 下载链接的请求头中的 "user-agent"
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -557,7 +629,7 @@ def get_image_url(
 
     :param client: 115 客户端或 cookies
     :param pickcode: 提取码或者 id
-    :param user_agent: 下载链接的请求头中的 User-Agent
+    :param user_agent: 下载链接的请求头中的 "user-agent"
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
 
@@ -625,6 +697,7 @@ def get_music_url(
 def get_video_url(
     client: str | PathLike | P115Client | P115OpenClient, 
     pickcode: str | int | Mapping, 
+    m3u8_first: bool = False, 
     user_agent: str = "", 
     app: str = "android", 
     *, 
@@ -636,6 +709,7 @@ def get_video_url(
 def get_video_url(
     client: str | PathLike | P115Client | P115OpenClient, 
     pickcode: str | int | Mapping, 
+    m3u8_first: bool = False, 
     user_agent: str = "", 
     app: str = "android", 
     *, 
@@ -646,6 +720,7 @@ def get_video_url(
 def get_video_url(
     client: str | PathLike | P115Client | P115OpenClient, 
     pickcode: str | int | Mapping, 
+    m3u8_first: bool = False, 
     user_agent: str = "", 
     app: str = "android", 
     *, 
@@ -656,7 +731,8 @@ def get_video_url(
 
     :param client: 115 客户端或 cookies
     :param pickcode: 提取码或者 id
-    :param user_agent: 下载链接的请求头中的 User-Agent
+    :param m3u8_first: 是否优先返回 m3u8 链接
+    :param user_agent: 下载链接的请求头中的 "user-agent"
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -665,10 +741,10 @@ def get_video_url(
     """
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
-    return client.download_url(
+    return client.download_url_video(
         _get_pickcode(client, pickcode), 
+        m3u8_first=m3u8_first, 
         user_agent=user_agent, 
-        is_video=True, 
         app=app, 
         async_=async_, 
         **request_kwargs, 
@@ -684,7 +760,7 @@ def get_m3u8_urls(
     *, 
     async_: Literal[False] = False, 
     **request_kwargs, 
-) -> dict[int, str]:
+) -> dict[int | str, str]:
     ...
 @overload
 def get_m3u8_urls(
@@ -695,7 +771,7 @@ def get_m3u8_urls(
     *, 
     async_: Literal[True], 
     **request_kwargs, 
-) -> Coroutine[Any, Any, dict[int, str]]:
+) -> Coroutine[Any, Any, dict[int | str, str]]:
     ...
 def get_m3u8_urls(
     client: str | PathLike | P115Client | P115OpenClient, 
@@ -705,12 +781,18 @@ def get_m3u8_urls(
     *, 
     async_: Literal[False, True] = False, 
     **request_kwargs, 
-) -> dict[int, str] | Coroutine[Any, Any, dict[int, str]]:
+) -> dict[int | str, str] | Coroutine[Any, Any, dict[int | str, str]]:
     """获取视频的 m3u8 链接，仅允许视频
+
+    .. tip::
+        当用 web 接口时，``user_agent`` 为空则不会锁，因此不需要传
+
+    .. note::
+        M3U8 的有效期大约是 4 小时
 
     :param client: 115 客户端或 cookies
     :param pickcode: 提取码或者 id
-    :param user_agent: 下载链接的请求头中的 User-Agent
+    :param user_agent: 下载链接的请求头中的 "user-agent" （⚠️ 不用传，传了反而受限）
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -739,10 +821,18 @@ def get_m3u8_urls(
                 **request_kwargs, 
             )
             parts = content.decode("ascii").split("\r\n")
-            return {
-                RESOLUTION_MAP[res[-3:-1]]: url 
-                for res, url in zip(parts[1::2], parts[2::2])
-            }
+            result: dict[int | str, str] = {}
+            for i, part in enumerate(parts):
+                if part.startswith("#EXT-X-STREAM-INF"):
+                    definition = RESOLUTION_MAP[part[-3:-1]]
+                    result[definition] = parts[i+1]
+                elif part.startswith("#EXT-X-MEDIA:TYPE=AUDIO"):
+                    items = dict(p.split("=", 1) for p in part[len("#EXT-X-MEDIA:"):].split(","))
+                    name = items["NAME"].strip('"')
+                    if "LANGUAGE" in items:
+                        name += ":" + items["LANGUAGE"].strip('"')
+                    result[name] = items["URI"].strip('"')
+            return result
         resp = yield fs_video(pickcode, async_=async_, **request_kwargs)
         if not resp["state"] and "转码中" in resp.get("error", ""):
             return {}
@@ -972,7 +1062,7 @@ def iter_urls(
                 async_=async_, 
                 **request_kwargs, 
             ), 
-            pickcodes, 
+            pickcodes, # type: ignore
             max_workers=max_workers, 
             async_=async_, # type: ignore
         )

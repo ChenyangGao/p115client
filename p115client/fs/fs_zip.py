@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 __all__ = ["P115ZipPath", "P115ZipFileSystem"]
+__doc__ = "这个模块提供了【压缩包】的文件系统类"
 
 from collections.abc import (
     AsyncIterator, Coroutine, Iterable, Iterator, MutableMapping, 

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 __all__ = ["P115SharePath", "P115ShareFileSystem"]
+__doc__ = "这个模块提供了【分享】的文件系统类"
 
 from collections.abc import (
     AsyncIterator, Coroutine, Iterable, Iterator, MutableMapping, 

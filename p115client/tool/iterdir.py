@@ -30,7 +30,7 @@ from typing import cast, overload, Any, Literal
 
 from asynctools import async_collect, async_groupby
 from call_sleep import call_sleep
-from concurrenttools import run_as_thread, conmap
+from concurrenttools import run_in_thread, conmap
 from dicttools import get_first
 from errno2 import errno
 from iterutils import (
@@ -171,7 +171,7 @@ def cache_loading[T](
                 add_to_cache(e)
                 if not running:
                     break
-        task = run_as_thread(runner)
+        task = run_in_thread(runner)
     try:
         yield (cache, task)
     finally:
@@ -374,7 +374,7 @@ def ensure_path[D: dict](
             if async_:
                 task: Any = create_task(load_dirs(cid))
             else:
-                task = run_as_thread(load_dirs, cid)
+                task = run_in_thread(load_dirs, cid)
             task.add_done_callback(set_path_already)
             with with_iter_next(attrs) as get_next:
                 while path_not_already:
@@ -3372,6 +3372,20 @@ def iter_keyed_dupfiles[K](
     **request_kwargs, 
 ) -> Iterator[tuple[K, dict]] | AsyncIterator[tuple[K, dict]]:
     """遍历以迭代获得所有重复文件信息
+
+    .. tip::
+        批量删除某个目录内所有重复文件
+
+        .. code:: python
+
+            from p115client import P115Client
+            from p115client.tool import batch_delete, iter_keyed_dupfiles
+
+            client = P115Client.from_path()
+            # NOTE: 指定目录 id
+            cid=0
+            attrs = [a for k, a in iter_keyed_dupfiles(client, cid, keep_first=True)]
+            batch_delete(client, attrs)
 
     :param client: 115 客户端或 cookies
     :param cid: 待被遍历的目录 id 或 pickcode

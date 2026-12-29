@@ -9,7 +9,7 @@ if __name__ == "__main__":
 
 __author__ = "ChenyangGao <https://chenyanggao.github.io>"
 __doc__ = f"""\
-    ╭───────────────────────── \x1b[31mWelcome to \x1b[1m115 tiny dav\x1b[0m ────────────────────────────╮
+    ╭───────────────────────────── \x1b[31mWelcome to \x1b[1m115dav\x1b[0m ──────────────────────────────╮
     │                                                                              │
     │  \x1b[1;35mmaintained by\x1b[0m \x1b[3;5;31m❤\x1b[0m     \x1b[32mChenyangGao \x1b[4;34mhttps://chenyanggao.github.io\x1b[0m               │
     │                                                                              │
@@ -30,6 +30,9 @@ parser.add_argument("-c", "--cookies", default="", help="cookies 字符串，优
 parser.add_argument("-cp", "--cookies-path", default="", help="cookies 文件保存路径，默认为当前工作目录下的 115-cookies.txt")
 parser.add_argument("-H", "--host", default="0.0.0.0", help="ip 或 hostname，默认值：'0.0.0.0'")
 parser.add_argument("-P", "--port", default=8000, type=int, help="端口号，默认值：8000，如果为 0 则自动确定")
+parser.add_argument("--ftp", nargs="?", type=int, help="ftp 服务的端口号，默认值：8001，如果为 0 则自动确定")
+parser.add_argument("--sftp", nargs="?", type=int, help="sftp 服务的端口号，默认值：8002，如果为 0 则自动确定")
+parser.add_argument("--fuse", nargs="?", help="虚拟挂载的本地路径，如果为空则自动确定")
 parser.add_argument("-nc", "--not-cache-url", action="store_true", help="缓存下载链接")
 parser.add_argument("-pf", "--proxy-file", action="store_true", help="由服务器下载文件后转发给客户端")
 parser.add_argument("-d", "--debug", action="store_true", help="启用调试，会输出更详细信息")
@@ -51,11 +54,11 @@ def parse_args(argv: None | list[str] = None, /) -> Namespace:
     return args
 
 
-def main(argv: None | list[str] | Namespace = None, /):
-    if isinstance(argv, Namespace):
-        args = argv
-    else:
-        args = parse_args(argv)
+def main(argv: None | list[str] = None, /):
+    if argv is None:
+        from sys import argv as sys_argv
+        argv = sys_argv[1:]
+    args = parse_args(argv)
 
     from p115client import P115Client
 
@@ -81,6 +84,17 @@ def main(argv: None | list[str] | Namespace = None, /):
     else:
         run_config = {}
 
+    from socket import create_connection
+
+    def get_available_port(start: int = 1024, stop: int = 65536) -> int:
+        for port in range(start, stop):
+            try:
+                with create_connection(("127.0.0.1", port), timeout=1):
+                    pass
+            except OSError:
+                return port
+        raise RuntimeError("no available ports")
+
     if args.host:
         run_config["host"] = args.host
     else:
@@ -88,18 +102,7 @@ def main(argv: None | list[str] | Namespace = None, /):
     if args.port:
         run_config["port"] = args.port
     elif not run_config.get("port"):
-        from socket import create_connection
-
-        def get_available_ip(start: int = 1024, stop: int = 65536) -> int:
-            for port in range(start, stop):
-                try:
-                    with create_connection(("127.0.0.1", port), timeout=1):
-                        pass
-                except OSError:
-                    return port
-            raise RuntimeError("no available ports")
-
-        run_config["port"] = get_available_ip()
+        run_config["port"] = get_available_port(8000)
 
     run_config.setdefault("proxy_headers", True)
     run_config.setdefault("server_header", False)
@@ -107,10 +110,51 @@ def main(argv: None | list[str] | Namespace = None, /):
     run_config.setdefault("timeout_graceful_shutdown", 1)
     run_config.setdefault("access_log", False)
 
-    from p115tinydav.app import make_application
-    from uvicorn import run
-
     print(__doc__)
+
+    import logging
+    from _thread import start_new_thread
+
+    base_url = f"http://{run_config["host"]}:{run_config["port"]}"
+    log_level = logging.DEBUG if args.debug else logging.INFO
+
+    if "--ftp" in argv:
+        from p115tinydav.proxy import ftp
+
+        ftp_port = args.ftp
+        if ftp_port is None or ftp_port < 0:
+            ftp_port = get_available_port(8001)
+        ftp.logger.level = log_level
+        ftp_server = ftp.P115FS.make_server(base_url, host=run_config["host"], port=ftp_port)
+        host, port = ftp_server.address
+        print(f"\x1b[1;5;36mFTP\x1b[0m server running on \x1b[4;34mftp://{host}:{port}\x1b[0m")
+        start_new_thread(ftp_server.serve_forever, ())
+
+    if "--sftp" in argv:
+        from p115tinydav.proxy import sftp
+
+        sftp_port = args.sftp
+        if sftp_port is None or sftp_port < 0:
+            sftp_port = get_available_port(8002)
+        sftp.logger.level = log_level
+        sftp_server = sftp.P115RequestHandler.make_server(base_url, host=run_config["host"], port=sftp_port)
+        host, port = sftp_server.server_address
+        print(f"\x1b[1;5;36mSFTP\x1b[0m server running on \x1b[4;34msftp://{host}:{port}\x1b[0m")
+        start_new_thread(sftp_server.serve_forever, ())
+
+    if "--fuse" in argv:
+        from p115tinydav.proxy import fuse
+
+        fuse.logger.level = log_level
+        start_new_thread(lambda: fuse.P115FuseOperations(base_url).run_forever(
+            args.fuse, 
+            foreground=True, 
+            max_readahead=0, 
+            noauto_cache=True, 
+        ), ())
+
+    from p115tinydav.app import make_application
+
     app = make_application(
         client, 
         dbfile=args.dbfile, 
@@ -118,6 +162,9 @@ def main(argv: None | list[str] | Namespace = None, /):
         cache_url=not args.not_cache_url, 
         proxy_file=args.proxy_file, 
     )
+
+    from uvicorn import run
+
     run(app, **run_config)
 
 

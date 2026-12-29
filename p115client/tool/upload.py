@@ -81,9 +81,9 @@ def upload_host_image(
     :param file: 待上传的文件
     :param base_url: 图片的基地址
 
-        - 如果为 False，上传到 U_4_-1，获取一次性的图片链接，有效时间 1 小时
-        - 如果为 True，上传到 U_4_-1，获取永久的图片链接
-        - 如果为 str，上传到 U_12_0，视为 302 代理，会把 user_id、id、pickcode、sha1 和 size 作为查询参数拼接到其后
+        - 如果为 False，上传到 ``U_4_-1``，获取一次性的图片链接，有效时间 1 小时
+        - 如果为 True，上传到 ``U_4_-1``，获取永久的图片链接
+        - 如果为 str，上传到 ``U_12_0``，视为 302 代理，会把 user_id、id、pickcode、sha1 和 size 作为查询参数拼接到其后
 
     :param async_: 是否异步
     :param request_kwargs: 其余请求参数

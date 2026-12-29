@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 __all__ = ["P115Path", "P115FileSystem"]
+__doc__ = "这个模块提供了【网盘】的文件系统类"
 
 from asyncio import Lock as AsyncLock
 from collections.abc import (

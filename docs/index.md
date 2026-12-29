@@ -11,6 +11,8 @@ hide-toc: true
 :hidden:
 
 reference/module/index
+reference/fs/index
+reference/part/index
 reference/tool/index
 ```
 

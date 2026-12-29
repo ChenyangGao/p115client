@@ -2,6 +2,7 @@
 # encoding: utf-8
 
 __all__ = ["P115Recyclebin"]
+__doc__ = "这个模块提供了【回收站】的封装类"
 
 from collections.abc import AsyncIterator, Coroutine, Iterable, Iterator
 from os import PathLike

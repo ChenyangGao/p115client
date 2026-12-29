@@ -19,7 +19,11 @@ from collections.abc import (
 )
 from functools import partial
 from itertools import count, batched, filterfalse
-from os import process_cpu_count, PathLike
+try:
+    from os import process_cpu_count
+except ImportError:
+    from os import cpu_count as process_cpu_count
+from os import PathLike
 from operator import itemgetter
 from time import sleep, time
 from types import EllipsisType
@@ -137,7 +141,7 @@ def iter_fs_nodes(
             files = list(iter_fs_nodes(
                 client, 
                 {"aid": 120, "show_dir": 0, "max_size": 1024*1024*200}, 
-                max_workers=None， 
+                max_workers=None, 
             ))
 
         更进一步的，你还可以获取已经被删除的所有文件和一级目录，这些文件可以随时用于恢复（如果你知道怎么做的话）
@@ -677,7 +681,12 @@ def iter_download_nodes(
                         check_response(resp)
                         update_attrs_by_data(attrs, resp["data"])
                 return attrs
-        it = conmap(ensure_names, it, max_workers=max_workers, async_=async_)
+        it = conmap(
+            ensure_names, 
+            it, # type: ignore
+            max_workers=max_workers, 
+            async_=async_, # type: ignore
+        )
     return chain_from_iterable(it, async_=async_)
 
 
@@ -764,10 +773,10 @@ def iter_nodes(
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典，如果为 ...，则忽略
     :param batch_size: 批次大小，分批次，每次提交的 id 数
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
-    :param sleep_interval: （``skim=False``时）拉取文件列表时，发现文件数不对时，睡眠一定时间后重试
-    :param no_deletion: （``skim=False``时）确定所有 id 都是有效的，不会有已被删除的
-    :param replace_label: （``skim=False``时）是否替换所有标签，如果为 True，速度会快得多，但会清空所有标签
-    :param app: （``skim=False``时）使用指定 app（设备）的接口
+    :param sleep_interval: （``skim=False`` 时）拉取文件列表时，发现文件数不对时，睡眠一定时间后重试
+    :param no_deletion: （``skim=False`` 时）确定所有 id 都是有效的，不会有已被删除的
+    :param replace_label: （``skim=False`` 时）是否替换所有标签，如果为 True，速度会快得多，但会清空所有标签
+    :param app: （``skim=False`` 时）使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
 
@@ -874,10 +883,10 @@ def iter_nodes_and_ancestors(
     :param id_to_dirnode: 字典，保存 id 到对应文件的 ``(name, parent_id)`` 元组的字典，如果为 ...，则忽略
     :param batch_size: 批次大小，分批次，每次提交的 id 数
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
-    :param sleep_interval: （``skim=False``时）拉取文件列表时，发现文件数不对时，睡眠一定时间后重试
-    :param no_deletion: （``skim=False``时）确定所有 id 都是有效的，不会有已被删除的
-    :param replace_label: （``skim=False``时）是否替换所有标签，如果为 True，速度会快得多，但会清空所有标签
-    :param app: （``skim=False``时）使用指定 app（设备）的接口
+    :param sleep_interval: （``skim=False`` 时）拉取文件列表时，发现文件数不对时，睡眠一定时间后重试
+    :param no_deletion: （``skim=False`` 时）确定所有 id 都是有效的，不会有已被删除的
+    :param replace_label: （``skim=False`` 时）是否替换所有标签，如果为 True，速度会快得多，但会清空所有标签
+    :param app: （``skim=False`` 时）使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
 
@@ -1000,9 +1009,9 @@ def iter_nodes_by_file_skim(
     return chain_from_iterable(
         conmap(
             get_nodes, 
-            chunked(ids, batch_size), 
+            chunked(ids, batch_size), # type: ignore
             max_workers=max_workers, 
-            async_=async_, 
+            async_=async_, # type: ignore
         ), 
         async_=async_, 
     )
@@ -2012,9 +2021,9 @@ def iter_nodes_by_downurl(
     return chain_from_iterable(
         conmap(
             get_nodes, 
-            chunked(pickcodes, batch_size), 
+            chunked(pickcodes, batch_size), # type: ignore
             max_workers=max_workers, 
-            async_=async_, 
+            async_=async_, # type: ignore
         ), 
         async_=async_, 
     )

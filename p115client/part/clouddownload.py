@@ -2,6 +2,7 @@
 # encoding: utf-8
 
 __all__ = ["P115Clouddownload", "P115ClouddownloadClearEnum"]
+__doc__ = "这个模块提供了【云下载】的封装类"
 
 from asyncio import run
 from base64 import b32decode

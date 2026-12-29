@@ -2,6 +2,7 @@
 # encoding: utf-8
 
 __all__ = ["P115LabelList"]
+__doc__ = "这个模块提供了【标签】的封装类"
 
 from collections.abc import AsyncIterator, Coroutine, Iterator
 from operator import itemgetter

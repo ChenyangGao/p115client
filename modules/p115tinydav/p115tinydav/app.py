@@ -4,6 +4,7 @@
 __all__ = ["make_application"]
 
 from asyncio import create_task, sleep, to_thread, Lock, Task, Queue
+from collections import defaultdict, deque
 from collections.abc import MutableMapping
 from contextlib import suppress
 from email.utils import formatdate
@@ -15,6 +16,7 @@ from os import fsdecode, PathLike
 from posixpath import basename, dirname, join as joinpath
 from pathlib import Path
 from time import time, perf_counter
+from typing import cast, Any
 from urllib.parse import quote, unquote, urlsplit
 
 from apsw import Connection, SQLITE_OPEN_READONLY
@@ -25,16 +27,16 @@ from blacksheep.server.remotes.forwarding import ForwardedHeadersMiddleware
 from blacksheep.server.responses import json
 from blacksheep_rich_log import middleware_access_log
 from cachedict import TTLDict
-from orjson import dumps
+from orjson import dumps, loads
 from psutil import virtual_memory
 from p115client import check_response, P115Client
 from p115client.exception import P115AccessError
 from p115client.tool import (
-    dir_getid, get_file_count, get_pic_url, tinydb_initdb, tinydb_update, 
-    tinydb_update_event, makedir, update_name, P115QueryDB, 
+    get_id, get_file_count, get_pic_url, share_iter_files, tinydb_initdb, 
+    tinydb_update, tinydb_update_event, makedir, update_name, P115QueryDB, 
 )
 from p115client.util import load_final_image
-from sqlitetools import execute, upsert_items
+from sqlitetools import execute, find, upsert_items
 from undefined import undefined
 from yarl import URL
 
@@ -123,18 +125,15 @@ def make_application(
     dbfile: str | PathLike = "", 
     debug: bool = False, 
     cache_url: bool = True, 
-    cached_xml_max_size: int = 1024 ** 3, # 1 GB
     use_gzip: bool = True, 
     proxy_file: bool = False, 
 ) -> Application:
     CACHE_IMAGE_URL: TTLDict[str, str] = TTLDict(3600-60, maxsize=4096)
     CACHE_URL: TTLDict[tuple[int, str], str] = TTLDict(3600, maxsize=1024)
-    if cached_xml_max_size == 0:
-        CACHE_XML: None | CachedXML = None
-    else:
-        CACHE_XML = CachedXML(cached_xml_max_size)
-    RENAME_DICT: dict[int, str] = {}
-    MOVE_DICT: dict[int, int] = {}
+    CACHE_SHARE: TTLDict[str, tuple[dict[str, dict], defaultdict[str, list[dict]]]] = TTLDict(3600)
+    FILES_PENDING_TO_DELETE: list[int] = []
+    FILES_PENDING_TO_MOVE: defaultdict[int, list[int]] = defaultdict(list)
+    REFRESH_COOLDOWN = 0.5
     if not isinstance(client, P115Client):
         client = P115Client(client)
     dbfile = fsdecode(dbfile)
@@ -151,6 +150,7 @@ def make_application(
     if debug:
         logger.level = 10 # logging.DEBUG
     write_lock = Lock()
+    d_read_lock: defaultdict[Any, Lock] = defaultdict(Lock)
 
     @app.on_middlewares_configuration
     def configure_forwarded_headers(app: Application):
@@ -160,7 +160,13 @@ def make_application(
     async def initdb(app: Application):
         con = Connection(dbfile)
         app.services.register(Connection, instance=con)
+        app.services.register(P115QueryDB, instance=P115QueryDB(con))
         tinydb_initdb(con)
+        con.execute("""\
+CREATE TABLE IF NOT EXISTS cache_share(
+    share_code STRING NOT NULL PRIMARY KEY, 
+    data JSON default ''
+)""")
         yield
 
     async def hour_life_update():
@@ -185,14 +191,10 @@ def make_application(
         hour_task = create_task(hour_life_update())
         get_task = task_queue.get
         last_life_ts: float = 0
-        last_update_tree: dict[int, None] = TTLDict(1)
+        last_update_tree: dict[int, None] = TTLDict(5)
         last_update_dir: dict[int, None] = TTLDict(1)
         try:
             i = 0
-            ignore = lambda e: (
-                e["type"] in (20, 24) and int(e["file_id"]) in RENAME_DICT or 
-                e["type"] in (5, 6) and int(e["file_id"]) in MOVE_DICT
-            )
             while True:
                 i += 1
                 task = await get_task()
@@ -205,7 +207,6 @@ def make_application(
                                 await tinydb_update_event(
                                     client, 
                                     con, 
-                                    ignore=ignore, 
                                     lock=write_lock, 
                                     async_=True, 
                                 )
@@ -246,20 +247,30 @@ def make_application(
                             else:
                                 await tinydb_update(client, con, id, recursive=False, lock=write_lock, async_=True)
                                 last_update_dir[id] = None
-                        # TODO: delete 和 move 是比较耗时的，或许应该专门再搞一个任务队列，避免阻塞 evnet 的执行
+                        case "delete_files":
+                            if FILES_PENDING_TO_DELETE:
+                                ids = list(FILES_PENDING_TO_DELETE)
+                                FILES_PENDING_TO_DELETE.clear()
+                                resp = await client.fs_delete(ids, async_=True)
+                                if resp.get("errno") == 990009:
+                                    FILES_PENDING_TO_DELETE.extend(ids)
+                                    put_task(task)
                         case ("delete", id):
-                            await client.fs_delete(id, async_=True)
-                        case "move":
-                            try:
-                                while True:
-                                    await client.fs_move_app(*MOVE_DICT.popitem(), async_=True)
-                            except KeyError:
-                                pass
-                        case "rename":
-                            if RENAME_DICT:
-                                pairs = tuple(RENAME_DICT.items())
-                                RENAME_DICT.clear()
-                                await update_name(client, pairs, batch_size=1_000, async_=True)
+                            resp = await client.fs_delete(id, async_=True)
+                            if resp.get("errno") == 990009:
+                                put_task(task)
+                        case "move_files":
+                            while FILES_PENDING_TO_MOVE:
+                                pid, ids = FILES_PENDING_TO_MOVE.popitem()
+                                resp = await client.fs_move_app(ids, pid, async_=True)
+                                if resp.get("errno") == 990019:
+                                    FILES_PENDING_TO_MOVE[pid].extend(ids)
+                                    put_task(task)
+                                    break
+                        case ("move", id, pid):
+                            resp = await client.fs_move_app(id, pid, async_=True)
+                            if resp.get("errno") == 990019:
+                                put_task(task)
                         case _:
                             logger.debug(f"task[\x1b[1;36m{i}\x1b[0m]=\x1b[1m{task!r}\x1b[0m \x1b[1;33mskipped\x1b[0m")
                             continue
@@ -290,10 +301,14 @@ def make_application(
         background_tasks = app.services.resolve(Task)
         background_tasks.cancel()
 
-    def write_attr_content(write, attr: dict, /):
+    def write_attr_content(write, attr: dict, /, dir_: str = ""):
         name = attr["name"]
+        if "path" in attr:
+            path = attr["path"]
+        else:
+            path = dir_ + "/" + attr["relpath"]
         write(b"<d:response><d:href>")
-        write(escape(quote(attr["path"])).encode("utf-8"))
+        write(escape(quote(path)).encode("utf-8"))
         write(b"</d:href><d:propstat><d:prop>")
         write(b"<d:displayname>")
         write(escape(quote(name)).encode("utf-8"))
@@ -316,13 +331,197 @@ def make_application(
             write(b"<d:resourcetype></d:resourcetype>")
         write(b"</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>")
 
+    async def cache_share(share_code: str, /, con: Connection) -> tuple[dict[str, dict], defaultdict[str, list[dict]]]:
+        from posixpath import split as splitpath
+        try:
+            return CACHE_SHARE[share_code]
+        except KeyError as e:
+            async with d_read_lock[share_code]:
+                if share_code in CACHE_SHARE:
+                    return CACHE_SHARE[share_code]
+                data = find(con, "SELECT data FROM cache_share WHERE share_code=?", share_code, default=b"null")
+                if data == b"null":
+                    file_list = [a async for a in share_iter_files(client, share_code, async_=True)]
+                    execute(
+                        con, 
+                        "INSERT OR REPLACE INTO cache_share(share_code, data) VALUES (?, ?)", 
+                        (share_code, dumps(file_list)), 
+                        commit=True, 
+                    )
+                else:
+                    file_list = loads(data)
+                path_to_attr: dict[str, dict] = {}
+                dirname_to_listdir: defaultdict[str, list[dict]] = defaultdict(list)
+                seen: set[str] = set()
+                for attr in file_list:
+                    path = attr["relpath"]
+                    path_to_attr[path] = attr
+                    dir_ = path[:-len(attr["name"])-1]
+                    dirname_to_listdir[dir_].append(attr)
+                    while dir_ and dir_ not in seen:
+                        path = dir_
+                        dir_, name = splitpath(path)
+                        attr = {"is_dir": True, "name": name, "relpath": path}
+                        path_to_attr[path] = attr
+                        dirname_to_listdir[dir_].append(attr)
+                        seen.add(path)
+                t = CACHE_SHARE[share_code] = (path_to_attr, dirname_to_listdir)
+                return t
+
+    share_list_last_called_t: float = 0
+    share_list: None | list[dict] = None
+
+    async def propfind_share_list(
+        request: Request, 
+        con: Connection, 
+        format: str = "xml", 
+    ):
+        nonlocal share_list_last_called_t, share_list
+        force_refresh = time() - share_list_last_called_t < REFRESH_COOLDOWN
+        if share_list is None or force_refresh:
+            last_t = share_list_last_called_t
+            async with d_read_lock[""]:
+                if share_list_last_called_t == last_t:
+                    if force_refresh:
+                        data = b"null"
+                    else:
+                        data = find(con, "SELECT data FROM cache_share WHERE share_code=''", default=b"null")
+                    if data == b"null":
+                        share_list_raw = await client.share.list(async_=True)
+                        execute(
+                            con, 
+                            "INSERT OR REPLACE INTO cache_share(share_code, data) VALUES ('', ?)", 
+                            dumps(share_list_raw), 
+                            commit=True, 
+                        )
+                    else:
+                        share_list_raw = loads(data)
+                    share_list = [{
+                        "is_dir": True, 
+                        "name": (name := a["share_code"] + " " + a["share_title"][:200].replace("/", ":")), 
+                        "relpath": name, 
+                        "path": "/<share/" + name, 
+                        "share_code": a["share_code"], 
+                    } for a in share_list_raw]
+            share_list = cast(list[dict], share_list)
+        else:
+            share_list_last_called_t = time()
+
+        async def iter_descendants(share_code: str, /):
+            _, dirname_to_listdir = await cache_share(share_code, con=con)
+            dq = deque(("",))
+            push, pop = dq.append, dq.popleft
+            while dq:
+                for attr in dirname_to_listdir[pop()]:
+                    yield attr
+                    if attr["is_dir"]:
+                        push(attr["relpath"])
+
+        attr = {"is_dir": True, "name": "<share", "path": "/<share"}
+        depth = request.headers.get_first(b"depth")
+        if format == "json":
+            file_list = [attr]
+            if depth == b"0":
+                return json(file_list)
+            file_list.extend(share_list)
+            if depth != b"1":
+                for attr in share_list:
+                    dir_ = attr["path"] + "/"
+                    async for subattr in iter_descendants(attr["share_code"]):
+                        subattr["path"] = dir_ + subattr["relpath"]
+                        file_list.append(subattr)
+            return json(file_list)
+        file = BytesIO()
+        write = file.write
+        write(b'<?xml version="1.0" ?>\n<d:multistatus xmlns:d="DAV:">')
+        write_attr_content(write, attr)
+        if depth != b"0":
+            for attr in share_list:
+                write_attr_content(write, attr)
+            if depth != b"1":
+                for attr in share_list:
+                    dir_ = attr["path"]
+                    async for subattr in iter_descendants(attr["share_code"]):
+                        write_attr_content(write, subattr, dir_)
+        write(b"</d:multistatus>")
+        return Response(207, content=Content(b"application/xml", file.getvalue()))
+
+    async def propfind_share_file_list(
+        request: Request, 
+        path: str, 
+        con: Connection, 
+        format: str = "xml", 
+    ):
+        name, _, relpath = path[7:].partition("/")
+        share_code = name.partition(" ")[0]
+        path_to_attr, dirname_to_listdir = await cache_share(share_code, con=con)
+        if relpath:
+            try:
+                attr = path_to_attr[relpath]
+            except KeyError:
+                raise FileNotFoundError(2, "/" + path) from None
+        else:
+            attr = {
+                "is_dir": True, 
+                "name": name, 
+                "relpath": name, 
+                "path": "/" + path, 
+                "share_code": share_code, 
+            }
+
+        def iter_descendants(relpath: str, /):
+            dq = deque((relpath,))
+            push, pop = dq.append, dq.popleft
+            while dq:
+                for attr in dirname_to_listdir[pop()]:
+                    yield attr
+                    if attr["is_dir"]:
+                        push(attr["relpath"])
+
+        depth = request.headers.get_first(b"depth")
+        dir_ = "/<share/" + name
+        if format == "json":
+            file_list = [attr]
+            if depth == b"0" or not attr["is_dir"]:
+                return json(file_list)
+            if depth == b"1":
+                it = dirname_to_listdir[relpath]
+            else:
+                it = iter_descendants(relpath)
+            for attr in it:
+                attr["path"] = dir_ + "/" + attr["relpath"]
+                file_list.append(attr)
+            return json(file_list)
+        file = BytesIO()
+        write = file.write
+        write(b'<?xml version="1.0" ?>\n<d:multistatus xmlns:d="DAV:">')
+        write_attr_content(write, attr, dir_)
+        if depth != b"0" and attr["is_dir"]:
+            if depth == b"1":
+                it = dirname_to_listdir[relpath]
+            else:
+                it = iter_descendants(relpath)
+            for attr in it:
+                write_attr_content(write, attr, dir_)
+        write(b"</d:multistatus>")
+        return Response(207, content=Content(b"application/xml", file.getvalue()))
+
+    d_las_called_t: defaultdict[Any, float] = defaultdict(int)
+
     @app.router.route("/<path:path>", methods=["PROPFIND"])
     async def propfind(
         request: Request, 
+        con: Connection, 
         id: int = -1, 
         pickcode: str = "", 
         path: str = "/", 
+        format: str = "xml", 
     ):
+        path = path.strip("/")
+        if path == "<share":
+            return await propfind_share_list(request, con=con, format=format)
+        elif path.startswith("<share/"):
+            return await propfind_share_file_list(request, path, con=con, format=format)
         put_task("life")
         querydb = P115QueryDB(Connection(dbfile, flags=SQLITE_OPEN_READONLY))
         top_path = ""
@@ -331,21 +530,35 @@ def make_application(
                 id = client.to_id(pickcode)
             else:
                 id = querydb.get_id(path=path)
-                top_path = "/" + path.strip("/")
+                top_path = "/" + path
         attr = querydb.get_attr(id)
-        if not id:
-            put_task(("dir", attr["id"]))
-        elif not attr["parent_id"] and attr["name"] in ("云下载", "最近接收"):
-            put_task(("tree", attr["id"]))
+        if attr["is_dir"]:
+            if time() - d_las_called_t[id] < REFRESH_COOLDOWN:
+                d_las_called_t[id] = time()
+                if not id:
+                    put_task(("dir", 0))
+                else:
+                    put_task(("tree", id))
         depth = request.headers.get_first(b"depth")
-        if id and depth == b"1":
-            if CACHE_XML and (data := CACHE_XML.get(id)):
-                mtime, xml = data
-                if mtime == attr["mtime"]:
-                    return Response(207, content=Content(b"application/xml", xml))
         if not top_path:
             top_path = querydb.get_path(id)
         attr["path"] = top_path
+        if format == "json":
+            file_list = [attr]
+            if depth == b"0":
+                return json(file_list)
+            if not id:
+                file_list.append({"is_dir": True, "name": "<share", "path": "/<share"})
+            if depth == b"1":
+                relpath_key = "name"
+                file_list.extend(querydb.iter_children(id))
+            else:
+                relpath_key = "relpath"
+                file_list.extend(querydb.iter_descendants(id, fields=("id", "parent_id", "name", "sha1", "size", "mtime", "is_dir", "relpath")))
+            for sub_attr in file_list:
+                if "path" not in sub_attr:
+                    sub_attr["path"] = joinpath(top_path, sub_attr[relpath_key])
+            return json(file_list)
         def make_content():
             file = BytesIO()
             write = file.write
@@ -358,14 +571,15 @@ def make_application(
                 else:
                     relpath_key = "relpath"
                     it = querydb.iter_descendants(id, fields=("id", "parent_id", "name", "sha1", "size", "mtime", "is_dir", "relpath"))
+                if not id:
+                    sub_attr: dict = {"is_dir": True, "name": "<share", "path": "/<share"}
+                    write_attr_content(write, sub_attr)
                 for sub_attr in it:
                     sub_attr["path"] = joinpath(top_path, sub_attr[relpath_key])
                     write_attr_content(write, sub_attr)
             write(b"</d:multistatus>")
             return file.getvalue()
         xml = await to_thread(make_content)
-        if id and depth == b"1" and CACHE_XML is not None:
-            CACHE_XML[id] = (attr["mtime"], xml)
         return Response(207, content=Content(b"application/xml", xml))
 
     async def get_file(request: Request, id: int, /) -> Response:
@@ -395,9 +609,9 @@ def make_application(
             CACHE_URL.pop(key, None)
             raise
         response_headers: list[tuple[bytes, bytes]] = []
-        for key in ("accept-ranges", "content-disposition", "content-length", "content-range", "etag"):
-            if val := resp.headers.get(key):
-                response_headers.append((key.encode("latin-1"), val.encode("latin-1")))
+        for hdr in ("accept-ranges", "content-disposition", "content-length", "content-range", "etag"):
+            if val := resp.headers.get(hdr):
+                response_headers.append((hdr.encode("latin-1"), val.encode("latin-1")))
         content_type = resp.headers.get("content-type", "application/octet-stream").encode("latin-1")
         async def file():
             try:
@@ -420,19 +634,30 @@ def make_application(
             CACHE_IMAGE_URL[sha1] = url
         return url
 
-    async def get_url(id: int, /, user_agent: str = "", is_video: bool = False) -> str:
-        if cache_url and (url := CACHE_URL.get((id, user_agent))):
+    async def get_url(
+        id: int, 
+        /, 
+        user_agent: str = "", 
+        is_video: bool = False, 
+        share_code: str = "", 
+    ) -> str:
+        if share_code:
+            key = id, share_code
+        else:
+            key = id, user_agent
+        if cache_url and (url := CACHE_URL.get(key)):
             if int(URL(url).query["t"]) - time() > 60 * 5:
                 return url
         url = await client.download_url(
-            client.to_pickcode(id), 
-            headers={"user-agent": user_agent}, 
+            id, 
+            share_code=share_code, 
+            user_agent=user_agent, 
             app="os_windows", 
             is_video=is_video, 
             async_=True, 
         )
         if cache_url:
-            CACHE_URL[(id, user_agent)] = url
+            CACHE_URL[key] = url
         return url
 
     @app.router.route("/<path:path>", methods=["HEAD"])
@@ -442,6 +667,9 @@ def make_application(
         pickcode: str = "", 
         path: str = "/", 
     ):
+        path = path.strip("/")
+        if path == "<share" or path.startswith("<share/"):
+            return Response(200, [(b"accept-ranges", b"bytes")])
         put_task("life")
         querydb = P115QueryDB(Connection(dbfile, flags=SQLITE_OPEN_READONLY))
         if id <= 0:
@@ -464,6 +692,7 @@ def make_application(
     @app.router.route("/<path:path>", methods=["GET"])
     async def get(
         request: Request, 
+        con: Connection, 
         id: int = -1, 
         pickcode: str = "", 
         path: str = "/", 
@@ -472,6 +701,26 @@ def make_application(
         tree: bool = False, 
         file: bool = False, 
     ):
+        path = path.strip("/")
+        if path == "<share":
+            raise NotImplementedError
+        elif path.startswith("<share/"):
+            name, _, relpath = path[7:].partition("/")
+            share_code = name.partition(" ")[0]
+            path_to_attr, _ = await cache_share(share_code, con=con)
+            if relpath in path_to_attr:
+                attr = path_to_attr[relpath]
+                url = await get_url(attr["id"], share_code=share_code)
+                name = attr["name"]
+                return Response(302, [
+                    (b"accept-ranges", b"bytes"), 
+                    (b"cache-control", b"max-age=300, must-revalidate"), 
+                    (b"content-disposition", b'''attachment; filename*=UTF-8''%s''' % quote(name).encode("ascii")), 
+                    (b"content-type", guess_mimetype(name)), 
+                    (b"etag", (b'"%s"' % attr["sha1"].encode("ascii")) if "sha1" in attr else b""), 
+                    (b"location", url.encode("utf-8")), 
+                ])
+            raise NotImplementedError
         put_task("life")
         querydb = P115QueryDB(Connection(dbfile, flags=SQLITE_OPEN_READONLY))
         if id <= 0:
@@ -480,12 +729,17 @@ def make_application(
             else:
                 id = querydb.get_id(path=path)
         attr = querydb.get_attr(id)
-        attr["path"] = querydb.get_path(id)
         if attr["is_dir"]:
-            if not id:
-                put_task(("dir", attr["id"]))
-            elif not attr["parent_id"] and attr["name"] in ("云下载", "最近接收"):
-                put_task(("tree", attr["id"]))
+            if file:
+                return Response(400)
+            last_called_t = d_las_called_t[id]
+            if time() - last_called_t < REFRESH_COOLDOWN:
+                d_las_called_t[id] = time()
+                if not id:
+                    put_task(("dir", 0))
+                else:
+                    put_task(("tree", id))
+            attr["path"] = querydb.get_path(id)
             match format:
                 case "json":
                     attr["ancestors"] = list(querydb.get_ancestors(id))
@@ -515,7 +769,7 @@ def make_application(
                     return Response(200, content=Content(b"text/html", theme))
         if image and attr["size"] <= 1024 * 1024 * 50:
             url = await get_image_url(attr["sha1"])
-        elif proxy_file or file:
+        elif proxy_file:
             return await get_file(request, id)
         else:
             user_agent = (request.get_first_header(b"user-agent") or b"").decode("latin-1")
@@ -551,7 +805,7 @@ def make_application(
                     id = P115QueryDB(con).get_id(path=path)
                 except FileNotFoundError:
                     try:
-                        id = await dir_getid(client, path, app="web2", async_=True)
+                        id = await get_id(client, path=path, async_=True)
                     except FileNotFoundError:
                         async with write_lock:
                             execute(con, "UPDATE data SET mtime=?, is_alive=FALSE WHERE id=? AND is_alive", (int(time()), id), commit=True)
@@ -560,81 +814,123 @@ def make_application(
         put_task((("dir", "tree")[tree], id))
         return Response(204)
 
-    # TODO: 实际上是创建 link，可以被 move、rename、delete 和 copy
+    # TODO: 实际上是创建 link，可以被 move、rename、delete 和 copy 等
+    # TODO: 如果是文件就复制，复制完成前也是软链接，如果是目录则创建软链接，此条记录的 id 自动分配
+    # TODO: 复制会后台执行，执行完成前是软链接，完成后就替换为实际的值
     @app.router.route("/<path:path>", methods=["COPY"])
     async def copy(
         request: Request, 
         path: str = "/", 
     ):
+        path = path.strip("/")
+        if not path:
+            return Response(400)
+        elif path.startswith("<"):
+            return Response(403)
+        dest = unquote(urlsplit(request.get_first_header(b"destination") or b"").path).strip("/")
+        if not dest:
+            return Response(400)
+        elif dest.startswith("<"):
+            return Response(403)
+        overwrite = request.get_first_header(b"overwrite") != b"F"
         raise NotImplementedError
 
     @app.router.route("/<path:path>", methods=["DELETE"])
     async def delete(
         request: Request, 
         con: Connection, 
+        querydb: P115QueryDB, 
         path: str = "/", 
+        id: int = 0, 
     ):
-        id = P115QueryDB(con).get_id(path=path)
-        async with write_lock:
-            execute(con, "UPDATE data SET mtime=?, is_alive=FALSE WHERE id=? AND is_alive", (int(time()), id), commit=True)
-            execute(con, "UPDATE data SET mtime=? WHERE id IN (SELECT parent_id FROM data WHERE id=?)", (int(time()), id), commit=True)
-        put_task(("delete", id))
+        "删除文件或目录"
+        if id <= 0:
+            path = path.strip("/")
+            if not path:
+                return Response(400)
+            elif path.startswith("<"):
+                return Response(403)
+            id = querydb.get_id(path=path)
+        if not id:
+            return
+        attr = querydb.get_attr(id)
+        if attr["is_alive"]:
+            async with write_lock:
+                execute(con, "UPDATE data SET mtime=?, is_alive=FALSE WHERE id=?", (int(time()), id))
+                execute(con, "UPDATE data SET mtime=? WHERE id=?", (int(time()), attr["parent_id"]), commit=True)
+            if attr["is_dir"]:
+                put_task(("delete", id))
+            else:
+                FILES_PENDING_TO_DELETE.append(id)
+                put_task("delete_files")
         return Response(204)
 
     @app.router.route("/<path:path>", methods=["MKCOL"])
     async def mkcol(
         request: Request, 
         con: Connection, 
+        querydb: P115QueryDB, 
         path: str = "/", 
     ):
+        "创建空目录"
         path = path.strip("/")
+        if not path:
+            return Response(400)
+        elif path.startswith("<"):
+            return Response(403)
         if path:
             try:
-                P115QueryDB(con).get_id(path=path)
+                querydb.get_id(path=path)
                 return Response(409)
             except FileNotFoundError:
-                pid = P115QueryDB(con).get_id(path=dirname(path))
+                pid = querydb.get_id(path=dirname(path))
                 name = basename(path)
                 cid = await makedir(client, name, pid=pid, contain_dir=True, async_=True)
-                upsert_items(con, [{"id": cid, "parent_id": pid, "name": name, "is_alive": True}])
+                async with write_lock:
+                    upsert_items(
+                        con, 
+                        [{"id": cid, "parent_id": pid, "name": name, "is_alive": True}], 
+                        commit=True, 
+                    )
+                    execute(con, "UPDATE data SET mtime=? WHERE id=?", (int(time()), pid), commit=True)
         return Response(201)
 
     @app.router.route("/<path:path>", methods=["MOVE"])
     async def move(
         request: Request, 
         con: Connection, 
+        querydb: P115QueryDB, 
         path: str = "/", 
     ):
+        "移动或改名 文件或目录"
         path = path.strip("/")
         if not path:
             return Response(400)
+        elif path.startswith("<"):
+            return Response(403)
         dest = unquote(urlsplit(request.get_first_header(b"destination") or b"").path).strip("/")
         if not dest:
             return Response(400)
+        elif dest.startswith("<"):
+            return Response(403)
         overwrite = request.get_first_header(b"overwrite") != b"F"
-        querydb = P115QueryDB(con)
         id = querydb.get_id(path=path)
-        cid = querydb.get_parent_id(id)
+        attr = querydb.get_attr(id)
         try:
             to_cid = querydb.get_id(path=dirname(dest))
         except FileNotFoundError:
             return Response(409)
         try:
-            to_id = querydb.get_id(path=dest)
+            repl_id = querydb.get_id(path=dest)
             if not overwrite:
                 return Response(412)
-            async with write_lock:
-                execute(con, "UPDATE data SET mtime=?, is_alive=FALSE WHERE id=? AND is_alive", (int(time()), to_id), commit=True)
-                execute(con, "UPDATE data SET mtime=? WHERE id IN (SELECT parent_id FROM data WHERE id=?)", (int(time()), to_id), commit=True)
-            put_task(("delete", to_id))
+            await delete(request, con=con, querydb=querydb, path=dest, id=repl_id)
             status = 204
         except FileNotFoundError:
             status = 201
+        cid = attr["parent_id"]
         name = basename(dest)
-        async with write_lock:
-            execute(con, "UPDATE data SET mtime=? WHERE id IN (SELECT parent_id FROM data WHERE id=?)", (int(time()), id), commit=True)
-            execute(con, "UPDATE data SET name=?, parent_id=?, mtime=?, is_alive=TRUE WHERE id=?", (name, to_cid, int(time()), id), commit=True)
-        if basename(path) != name:
+        if attr["name"] != name:
             if name.endswith('""'):
                 if querydb.get_attr(id)["is_dir"]:
                     put_task(("tree", id))
@@ -642,11 +938,20 @@ def make_application(
                 if querydb.get_attr(id)["is_dir"]:
                     put_task(("dir", id))
             else:
-                RENAME_DICT[id] = name
-                put_task("rename")
+                mapping = await update_name(client, (id, name), async_=True)
+                if name := mapping.get(id, ""):
+                    async with write_lock:
+                        execute(con, "UPDATE data SET name=?, mtime=?, is_alive=TRUE WHERE id=?", (name, int(time()), id), commit=True)
+                        execute(con, "UPDATE data SET mtime=? WHERE id=?", (int(time()), cid), commit=True)
         if cid != to_cid:
-            MOVE_DICT[id] = to_cid
-            put_task("move")
+            async with write_lock:
+                execute(con, "UPDATE data SET parent_id=?, mtime=?, is_alive=TRUE WHERE id=?", (to_cid, int(time()), id))
+                execute(con, "UPDATE data SET mtime=? WHERE id in (?, ?)", (int(time()), cid, to_cid), commit=True)
+            if attr["is_dir"]:
+                put_task(("move", id, to_cid))
+            else:
+                FILES_PENDING_TO_MOVE[to_cid].append(to_cid)
+                put_task("move_files")
         return Response(status)
 
     @app.router.route("/<path:path>", methods=["SEARCH"])
@@ -680,5 +985,6 @@ if __name__ == "__main__":
         access_log=False, 
     )
 
-# TODO: 如果有一堆 move、rename、delete 等任务，原则上可以合并（使用队列即可，执行时提取当前所有已经提交的）
 # TODO: 搜索支持使用正则表达式，需要以 / 开头
+# TODO: 支持获取 m3u8 的视频播放链接
+# TODO: 如果改名会修改扩展名，则执行上传

@@ -212,7 +212,7 @@ def complete_url(
     :param app: 使用此设备 app 的接口
     :param version: 接口版本，会作为 ``path`` 的前缀
     :param force_app: 【优先级较高】如果为 True，则传 ``app`` 什么就用什么，否则会将一些往往不可用的替换为 "android"
-    :param without_os_app: 【优先级较低】是否不允许 "os_" 开头的 ``app``
+    :param without_os_app: 【优先级较低】是否不允许 `"os_"` 开头的 ``app``
     :param without_mini_app: 【优先级较低】是否不允许 "mini" 结尾的 ``app``
     :param domain: 域，如果 `base_url` 为空，那么 `base_url` 会被处理为 f"http://{domain}.115.com"
     :param query: 其它查询参数
