@@ -4,7 +4,8 @@
 __all__ = ["DavFS"]
 
 import errno
-from os import stat_result, PathLike
+from contextlib import closing
+from os import fsdecode, stat_result, PathLike
 from stat import S_IFDIR, S_IFREG, S_IFLNK
 from typing import cast
 from urllib.parse import quote
@@ -12,7 +13,7 @@ from urllib.parse import quote
 from apsw import Connection, SQLITE_OPEN_READONLY
 from httpfile import HTTPFileReader
 from p115client import P115QueryDB
-from urllib3_request import request
+from urllib3_future_request import request
 
 
 def raise_for_status(status: int, /):
@@ -34,18 +35,22 @@ class DavFS:
         base_url: str = "http://localhost:8000", 
     ):
         self.base_url = base_url.rstrip("/") + "/"
-        self.querydb = P115QueryDB(Connection(dbfile, flags=SQLITE_OPEN_READONLY))
+        self.dbfile = fsdecode(dbfile)
 
     def make_url(self, /, path: str) -> str:
         return self.base_url + quote(path.lstrip("/"))
 
     def attr(self, /, path: str) -> dict:
-        id = self.querydb.get_id(path=path)
-        return self.querydb.get_attr(id)
+        with closing(Connection(self.dbfile, flags=SQLITE_OPEN_READONLY)) as con:
+            querydb = P115QueryDB(con)
+            id = querydb.get_id(path=path)
+            return querydb.get_attr(id)
 
     def listdir(self, /, path: str) -> list[dict]:
-        id = self.querydb.get_id(path=path)
-        return list(self.querydb.iter_children(id))
+        with closing(Connection(self.dbfile, flags=SQLITE_OPEN_READONLY)) as con:
+            querydb = P115QueryDB(con)
+            id = querydb.get_id(path=path)
+            return list(querydb.iter_children(id))
 
     def mkdir(self, /, path: str):
         resp = request(

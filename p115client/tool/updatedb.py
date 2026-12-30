@@ -158,11 +158,12 @@ CREATE TABLE IF NOT EXISTS data (
     extra JSON DEFAULT NULL                -- 附加数据
 );
 
--- data 表，用来保存软链接数据
+-- link 表，用来保存软链接数据
 CREATE TABLE IF NOT EXISTS link (
-    id INTEGER NOT NULL,                   -- 引用的文件或目录 id
+    id INTEGER PRIMARY KEY AUTOINCREMENT,  -- 自动生成的 id，不要自己传
     parent_id INTEGER NOT NULL DEFAULT 0,  -- 上级目录的 id
     name TEXT NOT NULL DEFAULT ''          -- 名字
+    ref_id INTEGER NOT NULL,               -- 引用的文件或目录 id
 );
 
 -- fs_event 表，用来保存文件系统变更（由 data 表触发）
@@ -611,4 +612,5 @@ def updatedb_event_iter(
                 yield Yield(event_list)
     return run_gen_step_iter(gen_step, async_)
 
+# TODO: 再创建一些函数，用来实现手动的移动、改名、删除、链接
 # TODO: 实现 p115updatedb 模块的行为，然后将其删除

@@ -6,9 +6,11 @@ __all__ = ["P115Server", "P115SFTPHandle", "P115SFTPServer", "P115RequestHandler
 from collections.abc import Callable
 from functools import partial, update_wrapper
 from os import PathLike
+from pathlib import Path
 from socketserver import BaseRequestHandler, BaseServer, ThreadingTCPServer
 from time import sleep
 
+from p115client import P115Client
 from paramiko import (
     ServerInterface, SFTPServerInterface, SFTPAttributes, 
     SFTPServer, SFTPHandle, RSAKey, Transport, 
@@ -18,9 +20,12 @@ from paramiko.sftp import SFTP_FAILURE, SFTP_OK
 from path_predicate import MappingPath
 from richlog_fs import access_log, get_logger
 
-from .base import DavFS
+if __name__ == "__main__":
+    from base import DavFS # type: ignore
+else:
+    from .base import DavFS
 
-logger = get_logger("p115dav:sftp")
+logger = get_logger("p115servedb:sftp")
 log = access_log(logger=logger, level=None)
 
 
@@ -41,15 +46,15 @@ def clean_response(func, /):
 class P115Server(ServerInterface):
 
     def __init__(self, /,
-        dbfile: str | PathLike, 
-        base_url: str = "http://localhost:8000", 
+        client: str | PathLike | P115Client = Path("~/115-cookies.txt").expanduser(), 
+        dbfile: str | PathLike = "", 
         predicate: None | Callable[[MappingPath], bool] = None, 
         strm_predicate: None | Callable[[MappingPath], bool] = None, 
         strm_origin: str = "http://localhost:8000", 
     ):
         self.fs = DavFS(
+            client=client, 
             dbfile=dbfile, 
-            base_url=base_url, 
             predicate=predicate, 
             strm_predicate=strm_predicate, 
             strm_origin=strm_origin, 
@@ -129,8 +134,8 @@ class P115RequestHandler(BaseRequestHandler):
         client_address, 
         server, 
         *, 
-        dbfile: str | PathLike, 
-        base_url: str = "http://localhost:8000", 
+        client: str | PathLike | P115Client = Path("~/115-cookies.txt").expanduser(), 
+        dbfile: str | PathLike = "", 
         predicate: None | Callable[[MappingPath], bool] = None, 
         strm_predicate: None | Callable[[MappingPath], bool] = None, 
         strm_origin: str = "http://localhost:8000", 
@@ -138,8 +143,8 @@ class P115RequestHandler(BaseRequestHandler):
     ):
         if not server_key:
             server_key = RSAKey.generate(1024)
+        self.client = client
         self.dbfile = dbfile
-        self.base_url = base_url
         self.predicate=predicate
         self.strm_predicate=strm_predicate
         self.strm_origin=strm_origin
@@ -152,8 +157,8 @@ class P115RequestHandler(BaseRequestHandler):
         transport.add_server_key(self.server_key)
         transport.set_subsystem_handler("sftp", SFTPServer, P115SFTPServer)
         server = P115Server(
+            client=self.client, 
             dbfile=self.dbfile, 
-            base_url=self.base_url, 
             predicate=self.predicate, 
             strm_predicate=self.strm_predicate, 
             strm_origin=self.strm_origin, 
@@ -167,13 +172,13 @@ class P115RequestHandler(BaseRequestHandler):
     def make_server(
         cls, 
         /, 
-        dbfile: str | PathLike, 
-        base_url: str = "http://localhost:8000", 
+        client: str | PathLike | P115Client = Path("~/115-cookies.txt").expanduser(), 
+        dbfile: str | PathLike = "", 
         predicate: None | Callable[[MappingPath], bool] = None, 
         strm_predicate: None | Callable[[MappingPath], bool] = None, 
         strm_origin: str = "http://localhost:8000", 
         host: str = "0.0.0.0", 
-        port: int = 8002, 
+        port: int = 0, 
         server_key = None, 
         tcp_server_class: type[BaseServer] = ThreadingTCPServer, 
     ):
@@ -184,12 +189,19 @@ class P115RequestHandler(BaseRequestHandler):
             (host, port), 
             partial(
                 cls, 
+                client=client, 
                 dbfile=dbfile, 
-                base_url=base_url, 
                 predicate=predicate, 
                 strm_predicate=strm_predicate, 
                 strm_origin=strm_origin, 
                 server_key=server_key, 
             ), 
         )
+
+
+if __name__ == "__main__":
+    sftp_server = P115RequestHandler.make_server()
+    host, port = sftp_server.server_address
+    print(f"\x1b[1;5;36mSFTP\x1b[0m server running on \x1b[4;34msftp://{host}:{port}\x1b[0m")
+    sftp_server.serve_forever()
 

@@ -5,27 +5,38 @@ __all__ = ["P115FuseOperations"]
 
 from collections.abc import Callable, Mapping
 from itertools import count
-from os import PathLike
+from os import makedirs, PathLike
 from os.path import abspath, exists
-from stat import S_IFDIR, S_IFREG
+from pathlib import Path
+from stat import S_IFDIR, S_IFREG, S_IFLNK
+from subprocess import run as sprun
 from typing import Any
 from uuid import uuid4
 
 from mfusepy import FUSE, Operations # type: ignore
 from orjson import dumps
+from p115client import P115Client
 from path_predicate import MappingPath
 from richlog_fs import access_log, get_logger
 
-from .base import DavFS
+if __name__ == "__main__":
+    from base import DavFS # type: ignore
+else:
+    from .base import DavFS
 
-
-logger = get_logger("p115dav:fuse")
+logger = get_logger("p115servedb:fuse")
 log = access_log(logger=logger, level=None)
 
 
 def attr_to_stat(attr: Mapping, /) -> dict:
+    if attr["is_dir"]:
+        mode = S_IFDIR | 0o555
+    else:
+        mode = S_IFREG | 0o444
+    if attr.get("is_link"):
+        mode |= S_IFLNK
     return {
-        "st_mode": (S_IFDIR if attr["is_dir"] else S_IFREG) | 0o777, 
+        "st_mode": mode, 
         "st_ino": attr["id"], 
         "st_dev": 0, 
         "st_nlink": 1, 
@@ -44,15 +55,15 @@ class P115FuseOperations(Operations):
     def __init__(
         self, 
         /, 
-        dbfile: str | PathLike, 
-        base_url: str = "http://localhost:8000", 
+        client: str | PathLike | P115Client = Path("~/115-cookies.txt").expanduser(), 
+        dbfile: str | PathLike = "", 
         predicate: None | Callable[[MappingPath], bool] = None, 
         strm_predicate: None | Callable[[MappingPath], bool] = None, 
         strm_origin: str = "http://localhost:8000", 
     ):
         self.fs = DavFS(
+            client=client, 
             dbfile=dbfile, 
-            base_url=base_url, 
             predicate=predicate, 
             strm_predicate=strm_predicate, 
             strm_origin=strm_origin, 
@@ -112,14 +123,29 @@ class P115FuseOperations(Operations):
         if not mountpoint:
             mountpoint = str(uuid4())
         will_remove_mountpoint = not exists(mountpoint)
+        if will_remove_mountpoint:
+            try:
+                makedirs(mountpoint)
+            except FileExistsError:
+                pass
+        sprun(["umount", mountpoint], check=False)
         try:
             print(f"\x1b[1;5;36mFUSE\x1b[0m mountpoint at \x1b[4;34m{abspath(mountpoint)!r}\x1b[0m\n\t|_ 🔨 with options: {options}")
             FUSE(self, mountpoint, **options)
         finally:
+            sprun(["umount", mountpoint], check=False)
             if will_remove_mountpoint:
                 from shutil import rmtree
                 try:
                     rmtree(mountpoint)
                 except OSError:
                     pass
+
+
+if __name__ == "__main__":
+    P115FuseOperations().run_forever(
+        foreground=True, 
+        max_readahead=0, 
+        noauto_cache=True, 
+    )
 

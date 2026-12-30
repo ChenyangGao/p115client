@@ -5,20 +5,24 @@ __all__ = ["P115FS"]
 
 from collections.abc import Callable
 from os import stat_result, PathLike
+from pathlib import Path
 from posixpath import commonpath, join as joinpath, normpath
 from stat import filemode, S_IFDIR
 from time import gmtime, localtime, strftime, time
 
+from p115client import P115Client
 from path_predicate import MappingPath
 from pyftpdlib.authorizers import DummyAuthorizer # type: ignore
 from pyftpdlib.handlers import FTPHandler # type: ignore
-from pyftpdlib.servers import FTPServer # type: ignore
+from pyftpdlib.servers import FTPServer, ThreadedFTPServer # type: ignore
 from richlog_fs import access_log, get_logger
 
-from .base import DavFS
+if __name__ == "__main__":
+    from base import DavFS # type: ignore
+else:
+    from .base import DavFS
 
-
-logger = get_logger("p115dav:ftp")
+logger = get_logger("p115servedb:ftp")
 log = access_log(logger=logger, level=None)
 
 
@@ -401,30 +405,37 @@ class P115FS:
     def make_server(
         cls, 
         /, 
-        dbfile: str | PathLike, 
-        base_url: str = "http://localhost:8000", 
+        client: str | PathLike | P115Client = Path("~/115-cookies.txt").expanduser(), 
+        dbfile: str | PathLike = "", 
         predicate: None | Callable[[MappingPath], bool] = None, 
         strm_predicate: None | Callable[[MappingPath], bool] = None, 
         strm_origin: str = "http://localhost:8000", 
         host: str = "0.0.0.0", 
-        port: int = 8001, 
+        port: int = 0, 
         authorizer = None, 
-        ftpserver_class: type[FTPServer] = FTPServer, 
+        ftpserver_class: type[FTPServer] = ThreadedFTPServer, 
     ):
         _P115FTPHandler.davfs = DavFS(
+            client=client, 
             dbfile=dbfile, 
-            base_url=base_url, 
             predicate=predicate, 
             strm_predicate=strm_predicate, 
             strm_origin=strm_origin, 
         )
         if authorizer is None:
             authorizer = DummyAuthorizer()
-            authorizer.add_anonymous("/", perm="elradfmw")
+            authorizer.add_anonymous("/", perm="elr")
         _P115FTPHandler.authorizer = authorizer
         return ftpserver_class((host, port), _P115FTPHandler)
 
 
 class _P115FTPHandler(FTPHandler):
     abstracted_fs = P115FS
+
+
+if __name__ == "__main__":
+    ftp_server = P115FS.make_server()
+    host, port = ftp_server.address
+    print(f"\x1b[1;5;36mFTP\x1b[0m server running on \x1b[4;34mftp://{host}:{port}\x1b[0m")
+    ftp_server.serve_forever()
 

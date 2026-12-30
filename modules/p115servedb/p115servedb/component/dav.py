@@ -4,9 +4,10 @@
 __all__ = ["make_application"]
 
 from asyncio import to_thread
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from contextlib import suppress
 from email.utils import formatdate
+from functools import partial
 from html import escape
 from io import BytesIO
 from mimetypes import guess_type
@@ -24,15 +25,16 @@ from blacksheep.server.remotes.forwarding import ForwardedHeadersMiddleware
 from blacksheep.server.responses import json
 from blacksheep_rich_log import middleware_access_log
 from cachedict import TTLDict
-from iterdir import iterdir_generic
-from orjson import dumps
 from p115client import P115Client
 from p115client.tool import get_pic_url, P115QueryDB
 from p115client.util import load_final_image
 from path_predicate import MappingPath
 from yarl import URL
 
-from .base import DavFS
+if __name__ == "__main__":
+    from base import DavFS # type: ignore
+else:
+    from .base import DavFS
 
 __import__("mimetype_more").load()
 
@@ -146,18 +148,21 @@ def make_application(
     ):
         attr = davfs.attr(path)
         depth = request.headers.get_first(b"depth")
+        listdir = davfs.listdir
+        def traverse(
+            attr: dict, 
+            callabck: Callable, 
+            recursive: bool = False, 
+            /, 
+        ):
+            for attr in listdir(attr["path"]):
+                callabck(attr)
+                recursive and traverse(attr, callabck, recursive)
         if format == "json":
             file_list = [attr]
             if depth == b"0":
                 return json(file_list)
-            if depth == b"1":
-                file_list.extend(davfs.listdir(attr["path"]))
-            else:
-                file_list.extend(iterdir_generic(
-                    attr, 
-                    iterdir=lambda a: davfs.listdir(a["path"]), 
-                    isdir=lambda a: a["is_dir"], 
-                ))
+            await to_thread(traverse, attr, file_list.append, depth != b"1")
             return json(file_list)
         def make_content():
             file = BytesIO()
@@ -165,16 +170,7 @@ def make_application(
             write(b'<?xml version="1.0" ?>\n<d:multistatus xmlns:d="DAV:">')
             write_attr_content(write, attr)
             if depth != b"0" and attr["is_dir"]:
-                if depth == b"1":
-                    it: Iterable[dict] = davfs.listdir(attr["path"])
-                else:
-                    it = iterdir_generic(
-                        attr, 
-                        iterdir=lambda a: davfs.listdir(a["path"]), 
-                        isdir=lambda a: a["is_dir"], 
-                    )
-                for sub_attr in it:
-                    write_attr_content(write, sub_attr)
+                traverse(attr, partial(write_attr_content, write), depth != b"1")
             write(b"</d:multistatus>")
             return file.getvalue()
         xml = await to_thread(make_content)
@@ -312,36 +308,25 @@ def make_application(
         if attr["is_dir"]:
             if file:
                 return Response(400)
+            listdir = davfs.listdir
+            def traverse(
+                attr: dict, 
+                callabck: Callable, 
+                recursive: bool = False, 
+                /, 
+            ):
+                for attr in listdir(attr["path"]):
+                    callabck(attr)
+                    recursive and traverse(attr, callabck, recursive)
             match format:
                 case "json":
                     attr["ancestors"] = list(querydb.get_ancestors(id))
-                    if tree:
-                        attr["children"] = {
-                            str(a["id"]): a for a in iterdir_generic(
-                                attr, 
-                                iterdir=lambda a: davfs.listdir(a["path"]), 
-                                isdir=lambda a: a["is_dir"], 
-                            )
-                        }
-                    else:
-                        attr["children"] = {str(a["id"]): a for a in davfs.listdir(attr["path"])}
+                    children: dict[str, dict] = {}
+                    setitem = children.__setitem__
+                    attr["children"] = children
+                    await to_thread(traverse, attr, lambda a: setitem(str(a["id"]), a), tree)
                     ensure_str_id(attr)
                     return json(attr)
-                case "iter":
-                    async def iter_records():
-                        if tree:
-                            it: Iterable[dict] = iterdir_generic(
-                                attr, 
-                                iterdir=lambda a: davfs.listdir(a["path"]), 
-                                isdir=lambda a: a["is_dir"], 
-                            )
-                        else:
-                            it = davfs.listdir(attr["path"])
-                        for record in map(dumps, it):
-                            if await request.is_disconnected():
-                                break
-                            yield record + b"\n"
-                    return Response(200, content=StreamedContent(b"text/plain", iter_records))
                 case _:
                     return Response(200, content=Content(b"text/html", theme))
         if image and attr["size"] <= 1024 * 1024 * 50:
@@ -354,9 +339,9 @@ def make_application(
                 id, 
                 user_agent=user_agent, 
                 is_video=attr["name"].lower().endswith((
-                    "3gp", "asf", "avi", "dat", "divx", "f4v", "flv", "iso", "m2ts", 
-                    "m3u8", "m4v", "mkv", "mov", "mp4", "mpe", "mpeg", "mpg", "mts", 
-                    "ram", "rm", "rmvb", "ts", "vob", "webm", "wmv", 
+                    ".3gp", ".asf", ".avi", ".dat", ".divx", ".f4v", ".flv", ".iso", ".m2ts", 
+                    ".m3u8", ".m4v", ".mkv", ".mov", ".mp4", ".mpe", ".mpeg", ".mpg", ".mts", 
+                    ".ram", ".rm", ".rmvb", ".ts", ".vob", ".webm", ".wmv", 
                 )), 
             )
         name = attr["name"]
@@ -392,7 +377,7 @@ if __name__ == "__main__":
     run(
         make_application(debug=__debug__), 
         host="0.0.0.0", 
-        port=8115, 
+        port=0, 
         proxy_headers=True, 
         server_header=False, 
         forwarded_allow_ips="*", 

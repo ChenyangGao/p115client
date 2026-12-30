@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "p115rsacipher"
-version = "0.0.1"
+version = "0.0.3"
 description = "115 webdisk RSA encryption and decryption."
 authors = ["ChenyangGao <wosiwujm@gmail.com>"]
 license = "MIT"
@@ -12,9 +12,8 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python",
+    "Programming Language :: Python :: 2",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3 :: Only",
     "Operating System :: OS Independent",
     "Intended Audience :: Developers",
     "Topic :: Software Development",
@@ -24,9 +23,6 @@ classifiers = [
 include = [
     "LICENSE",
 ]
-
-[tool.poetry.dependencies]
-python = "^3.12"
 
 [build-system]
 requires = ["poetry-core"]

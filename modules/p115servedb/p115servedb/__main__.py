@@ -80,7 +80,8 @@ parser.add_argument("-fs", "--fast-strm", action="store_true", help="""快速实
 """)
 parser.add_argument("--ftp", nargs="?", type=int, help="ftp 服务的端口号，默认值：8001，如果为 0 则自动确定")
 parser.add_argument("--sftp", nargs="?", type=int, help="sftp 服务的端口号，默认值：8002，如果为 0 则自动确定")
-parser.add_argument("--fuse", nargs="?", help="虚拟挂载的本地路径，如果为空则自动确定")
+parser.add_argument("--fuse", nargs="?", help="[mfusepy] 虚拟挂载的本地路径，如果为空则自动确定")
+parser.add_argument("--fuse3", nargs="?", help="[pyfuse3] 虚拟挂载的本地路径，如果为空则自动确定")
 parser.add_argument("-nc", "--not-cache-url", action="store_true", help="缓存下载链接")
 parser.add_argument("-pf", "--proxy-file", action="store_true", help="由服务器下载文件后转发给客户端")
 parser.add_argument("-d", "--debug", action="store_true", help="启用调试，会输出更详细信息")
@@ -183,7 +184,6 @@ def main(argv: None | list[str] = None, /):
     from os import fsdecode
     from _thread import start_new_thread
 
-    base_url = f"http://{run_config["host"]}:{run_config["port"]}"
     log_level = logging.DEBUG if args.debug else logging.INFO
     dbfile = args.dbfile
     dbfile = fsdecode(dbfile)
@@ -212,8 +212,8 @@ def main(argv: None | list[str] = None, /):
             last_port = ftp_port = get_available_port(last_port+1)
         ftp.logger.level = log_level
         ftp_server = ftp.P115FS.make_server(
+            client, 
             dbfile=dbfile, 
-            base_url=base_url, 
             strm_origin=strm_origin, 
             predicate=predicate, 
             strm_predicate=strm_predicate, 
@@ -232,8 +232,8 @@ def main(argv: None | list[str] = None, /):
             last_port = sftp_port = get_available_port(last_port+1)
         sftp.logger.level = log_level
         sftp_server = sftp.P115RequestHandler.make_server(
+            client, 
             dbfile=dbfile, 
-            base_url=base_url, 
             strm_origin=strm_origin, 
             predicate=predicate, 
             strm_predicate=strm_predicate, 
@@ -249,8 +249,8 @@ def main(argv: None | list[str] = None, /):
 
         fuse.logger.level = log_level
         start_new_thread(lambda: fuse.P115FuseOperations(
+            client, 
             dbfile=dbfile, 
-            base_url=base_url, 
             strm_origin=strm_origin, 
             predicate=predicate, 
             strm_predicate=strm_predicate, 
@@ -261,17 +261,31 @@ def main(argv: None | list[str] = None, /):
             noauto_cache=True, 
         ), ())
 
+    if "--fuse3" in argv:
+        from p115servedb.component import fuse3
+
+        fuse3.logger.level = log_level
+        start_new_thread(lambda: fuse3.P115FuseOperations(
+            client, 
+            dbfile=dbfile, 
+            strm_origin=strm_origin, 
+            predicate=predicate, 
+            strm_predicate=strm_predicate, 
+        ).run_forever(
+            args.fuse3, 
+        ), ())
+
     from p115servedb.component.dav import make_application
 
     app = make_application(
         client, 
         dbfile=dbfile, 
-        debug=args.debug, 
-        cache_url=not args.not_cache_url, 
-        proxy_file=args.proxy_file, 
         strm_origin=strm_origin, 
         predicate=predicate, 
         strm_predicate=strm_predicate, 
+        debug=args.debug, 
+        cache_url=not args.not_cache_url, 
+        proxy_file=args.proxy_file, 
     )
 
     from uvicorn import run

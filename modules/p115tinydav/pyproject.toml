@@ -13,7 +13,6 @@ classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3 :: Only",
     "Operating System :: OS Independent",
     "Intended Audience :: Developers",
@@ -43,6 +42,7 @@ python-undefined = ">=0.0.4"
 pyyaml = "*"
 richlog_fs = "*"
 sqlitetools = ">=0.1.3"
+urllib3_future_request = ">=0.0.2"
 uvicorn = "*"
 yarl = "*"
 

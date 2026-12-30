@@ -389,7 +389,7 @@ def search(client: P115Client, argv: str | list[str]):
     parser.add_argument("-sf", "--suffix", default="", help="后缀，即扩展名")
     parser.add_argument("-tp", "--type", default=0, type=int, help="文件类型")
     parser.add_argument("-fc", default=0, type=int, choices=(0, 1, 2), help="筛选文件或目录：0:全部（默认） 1:只显示目录 2:只显示文件")
-    parser.add_argument("-a", "--app", default="android", help="使用指定 app（设备）的接口")
+    parser.add_argument("-a", "--app", default="web", help="使用指定 app（设备）的接口")
     parser.add_argument("-o", "--offset", default=0, type=int, help="开始索引，范围 0-9,999")
     parser.add_argument("-l", "--limit", default=0, type=int, help="获取数据条数，最大 10,000")
     parser.add_argument("--order", help="排序依据")

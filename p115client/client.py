@@ -50,10 +50,8 @@ try:
 except ImportError:
     from json import dumps as _dumps, loads
     dumps = lambda o, /: _dumps(o, ensure_ascii=False).encode("utf-8")
-from p115cipher import (
-    rsa_encrypt, rsa_decrypt, ecdh_aes_encrypt, ecdh_aes_decrypt, 
-    ecdh_encode_token, make_upload_payload, 
-)
+from p115ecdhcipher import ecdh_aes_encrypt, ecdh_aes_decrypt, make_upload_payload
+from p115rsacipher import encrypt, decrypt
 from p115oss import upload_file
 from p115pickcode import to_id, to_pickcode
 from property import locked_cacheproperty
@@ -79,7 +77,7 @@ CRE_SET_COOKIE: Final = re_compile(r"[0-9a-f]{32}=[0-9a-f]{32}.*")
 CRE_COOKIES_UID_search: Final = re_compile(r"(?<=\bUID=)[^\s;]+").search
 CRE_AREA_DATA_search: Final = re_compile(r"(?<=n=)\{[\s\S]+?\}(?=;)").search
 
-_default_k_ec = {"k_ec": ecdh_encode_token(0).decode()}
+_default_k_ec = {"k_ec": "HQMOgKF43O7OzaN33hKNAHMAAAAAAAAAjtndz1WuYe1G6hIaHPyBAAEAAAAMfvVI"}
 _default_code_verifier = "0" * 64
 _default_code_challenge = b64encode(md5(b"0" * 64).digest()).decode()
 _default_code_challenge_method = "md5"
@@ -1239,8 +1237,8 @@ class ClientRequestMixin:
                 password = "..."
                 # 密码需要经过 sha1 处理后拼接一个时间后缀
                 text = f"{hashlib.sha1(password.encode('utf-8')).hexdigest()}_{int(time.time())}"
-                # 最终上传的密码密文，假设其中的 rsa_encrypt 是 RSA 加密函数
-                passwd = base64.b64encode(rsa_encrypt(text)).decode()
+                # 最终上传的密码密文，假设其中的 encrypt 是 RSA 加密函数
+                passwd = base64.b64encode(encrypt(text)).decode()
 
         :payload:
             - account: str 💡 115 账号或手机号
@@ -6892,14 +6890,14 @@ class P115Client(P115OpenClient):
             json = json_maybe_decrypt_loads(content)
             if data := json.get("data"):
                 try:
-                    json["data"] = json_loads(rsa_decrypt(data))
+                    json["data"] = json_loads(decrypt(data))
                 except Exception:
                     pass
             return json
         request_kwargs.setdefault("parse", parse)
         return self.request(
             url=api, 
-            data={"data": rsa_encrypt(dumps(payload)).decode("ascii")}, 
+            data={"data": encrypt(dumps(payload)).decode("ascii")}, 
             async_=async_, 
             **request_kwargs, 
         )
@@ -9770,7 +9768,7 @@ class P115Client(P115OpenClient):
             # NOTE: 只允许桌面端应用
             if not app.startswith("os_"):
                 app = "os_" + app
-            api = complete_url("/2.0/ufile/downurl", base_url=base_url, app=app)
+            api = complete_url("/ufile/downurl", base_url=base_url, app=app)
             if isinstance(payload, str):
                 payload = {"pickcode": payload}
             elif isinstance(payload, int):
@@ -9781,7 +9779,7 @@ class P115Client(P115OpenClient):
             payload["pickcode"] = ",".join(map(normalize_pickcode, payload["pickcode"].split(",")))
             request_kwargs.setdefault("ecdh_encrypt", True)
         else:
-            api = complete_url("/2.0/ufile/download", base_url=base_url, app=app)
+            api = complete_url("/2.0/ufile/download", base_url=base_url, app=app, without_mini_app=True)
             if isinstance(payload, str):
                 payload = {"pick_code": payload}
             elif isinstance(payload, int):
@@ -9797,11 +9795,11 @@ class P115Client(P115OpenClient):
         def parse(_, content: bytes, /) -> dict:
             json = json_maybe_decrypt_loads(content)
             if json["state"] and (data := json.get("data")):
-                json["data"] = json_loads(rsa_decrypt(data))
+                json["data"] = json_loads(decrypt(data))
             json["headers"] = headers
             return json
         request_kwargs.setdefault("parse", parse)
-        request_kwargs["data"] = {"data": rsa_encrypt(dumps(payload)).decode("ascii")}
+        request_kwargs["data"] = {"data": encrypt(dumps(payload)).decode("ascii")}
         return self.request(
             url=api, 
             method="POST", 
@@ -9910,8 +9908,8 @@ class P115Client(P115OpenClient):
             json = json_maybe_decrypt_loads(content)
             if is_post:
                 if json["state"] and (data := json.get("data")):
-                    json["data"] = json_loads(rsa_decrypt(data))
-            for k, v in iter_items(resp.headers):
+                    json["data"] = json_loads(decrypt(data))
+            for k, v in resp.headers.items():
                 if k.lower() == "set-cookie" and CRE_SET_COOKIE.match(v) is not None:
                     headers["cookie"] = v
                     break
@@ -9919,7 +9917,7 @@ class P115Client(P115OpenClient):
             return json
         request_kwargs.setdefault("parse", parse)
         if is_post:
-            request_kwargs["data"] = {"data": rsa_encrypt(dumps(payload)).decode("ascii")}
+            request_kwargs["data"] = {"data": encrypt(dumps(payload)).decode("ascii")}
             return self.request(
                 url=api, 
                 method="POST", 
@@ -9998,7 +9996,7 @@ class P115Client(P115OpenClient):
                     "response": {"status": resp.status, "headers": dict(resp.headers)}, 
                 }
             json = {"state": True, "url": resp.headers["location"]}
-            for k, v in iter_items(resp.headers):
+            for k, v in resp.headers.items():
                 if k.lower() == "set-cookie" and CRE_SET_COOKIE.match(v) is not None:
                     headers["cookie"] = v
                     break
@@ -10406,7 +10404,7 @@ class P115Client(P115OpenClient):
             headers["user-agent"] = user_agent
         def parse(resp, content: bytes, /) -> dict:
             json = json_maybe_decrypt_loads(content)
-            for k, v in iter_items(resp.headers):
+            for k, v in resp.headers.items():
                 if k.lower() == "set-cookie" and CRE_SET_COOKIE.match(v) is not None:
                     headers["cookie"] = v
                     break
@@ -21581,7 +21579,7 @@ class P115Client(P115OpenClient):
             headers["user-agent"] = user_agent
         def parse(resp, content: bytes, /) -> dict:
             json = json_maybe_decrypt_loads(content)
-            for k, v in iter_items(resp.headers):
+            for k, v in resp.headers.items():
                 if k.lower() == "set-cookie" and CRE_SET_COOKIE.match(v) is not None:
                     headers["cookie"] = v
                     break
@@ -21673,11 +21671,11 @@ class P115Client(P115OpenClient):
         def parse(_, content: bytes, /) -> dict:
             json = json_maybe_decrypt_loads(content)
             if json["state"] or json.get("errno") == 409:
-                json["data"] = json_loads(rsa_decrypt(json["data"]))
+                json["data"] = json_loads(decrypt(json["data"]))
             json["headers"] = headers
             return json
         request_kwargs.setdefault("parse", parse)
-        request_kwargs["data"] = {"data": rsa_encrypt(dumps(payload)).decode("ascii")}
+        request_kwargs["data"] = {"data": encrypt(dumps(payload)).decode("ascii")}
         return self.request(
             url=api, 
             method="POST", 
@@ -29216,10 +29214,10 @@ class P115Client(P115OpenClient):
             def parse(_, content: bytes, /) -> dict:
                 json = json_maybe_decrypt_loads(content)
                 if json["state"] and (data := json.get("data")):
-                    json["data"] = json_loads(rsa_decrypt(data))
+                    json["data"] = json_loads(decrypt(data))
                 return json
             request_kwargs.setdefault("parse", parse)
-            payload = {"data": rsa_encrypt(dumps(payload)).decode()}
+            payload = {"data": encrypt(dumps(payload)).decode()}
             return self.request(url=api, method="POST", data=payload, async_=async_, **request_kwargs)
         else:
             # NOTE: 使用 GET 请求方法，似乎只允许桌面端应用（不然会提示操作失败），获取链接时不会触发转存👍
@@ -30478,10 +30476,10 @@ class P115Client(P115OpenClient):
             def parse(_, content: bytes, /) -> dict:
                 json = json_maybe_decrypt_loads(content)
                 if json["state"] and (data := json.get("data")):
-                    json["data"] = json_loads(rsa_decrypt(data))
+                    json["data"] = json_loads(decrypt(data))
                 return json
             request_kwargs.setdefault("parse", parse)
-            payload = {"data": rsa_encrypt(dumps(payload)).decode()}
+            payload = {"data": encrypt(dumps(payload)).decode()}
         else:
             api = complete_url("/2.0/share/skip_login_downurl", base_url=base_url, app=app)
         request, request_kwargs = get_request(
@@ -34993,7 +34991,7 @@ class P115Client(P115OpenClient):
             headers["user-agent"] = user_agent
         def parse(resp, content: bytes, /) -> dict:
             json = json_maybe_decrypt_loads(content)
-            for k, v in iter_items(resp.headers):
+            for k, v in resp.headers.items():
                 if k.lower() == "set-cookie" and CRE_SET_COOKIE.match(v) is not None:
                     headers["cookie"] = v
                     break
