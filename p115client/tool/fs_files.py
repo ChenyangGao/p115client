@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 # encoding: utf-8
 
-__all__ = ["fs_files", "fs_files_iter"]
+__all__ = ["fs_files", "fs_files_iter", "share_files", "share_files_iter"]
 __doc__ = "这个模块利用 P115Client.fs_files 方法做了一些封装"
 
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterator
+from functools import partial
 from itertools import cycle
 from os import PathLike
 from typing import cast, overload, Any, Final, Literal
 from warnings import warn
 
-from concurrenttools import iter_offset
+from call_sleep import call_sleep
+from concurrenttools import conmap, iter_offset
 from errno2 import errno
 from http_response import get_status_code, is_timeouterror
 from iterutils import as_gen_step, run_gen_step
@@ -87,7 +89,7 @@ def fs_files(
     :param use_folder_api: 是否使用 ``P115Client.fs_folder_app`` 接口，优先级低于 ``use_media_api``，仅限客户端
     :param fs_files: 指定所用的接口，而不是自动确定
     :param async_: 是否异步
-    :param request_kwargs: 其它 http 请求参数，会传给具体的请求函数，默认的是 httpx，可用参数 request 进行设置
+    :param request_kwargs: 其它 http 请求参数，会传给具体的请求函数
 
     :return: 接口调用的结果
     """
@@ -236,7 +238,7 @@ def fs_files_iter(
     :param cooldown: 冷却时间，单位为秒。如果为 None，则用默认值（非并发时为 0，并发时为 1/2）
     :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param async_: 是否异步
-    :param request_kwargs: 其它 http 请求参数，会传给具体的请求函数，默认的是 httpx，可用参数 request 进行设置
+    :param request_kwargs: 其它 http 请求参数，会传给具体的请求函数
 
     :return: 迭代器，每次返回一次接口调用的结果
     """
@@ -343,6 +345,192 @@ def fs_files_iter(
         page_size=page_size, 
         first_page_size=first_page_size, 
         cooldown=cooldown, 
+        max_workers=max_workers, 
+        async_=async_, 
+    )
+
+
+@overload
+def share_files(
+    client: None | str | PathLike | P115Client, 
+    payload: str | dict, 
+    /, 
+    page_size: int = 0, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> dict:
+    ...
+@overload
+def share_files(
+    client: None | str | PathLike | P115Client, 
+    payload: str | dict, 
+    /, 
+    page_size: int = 0, 
+    app: str = "web", 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> Coroutine[Any, Any, dict]:
+    ...
+def share_files(
+    client: None | str | PathLike | P115Client, 
+    payload: str | dict, 
+    /, 
+    page_size: int = 0, 
+    app: str = "web", 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> dict | Coroutine[Any, Any, dict]:
+    """分享：拉取一个目录中的文件或目录的数据
+
+    :param client: 115 网盘客户端对象
+    :param payload: 目录的 id 或者详细的查询参数
+    :param page_size: 分页大小，如果 <= 0，则自动确定
+    :param app: 使用此设备的接口
+    :param async_: 是否异步
+    :param request_kwargs: 其它 http 请求参数，会传给具体的请求函数
+
+    :return: 接口调用的结果
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    if page_size <= 0:
+        page_size = 1_000
+    if isinstance(payload, str):
+        payload = {"share_code": payload}
+    payload = {"cid": 0, "offset": 0, "limit": page_size, **payload}
+    if not client:
+        client = P115Client("")
+        app = "web"
+    elif isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    if app in ("", "web", "desktop", "aps"):
+        share_snap: Callable = client.share_snap
+    else:
+        share_snap = partial(client.share_snap_app, app=app)
+    def gen_step():
+        resp = yield share_snap(payload, async_=async_, **request_kwargs)
+        check_response(resp)
+        offset = payload["offset"]
+        count = int(resp["count"])
+        page_count = len(resp["data"])
+        next_offset = offset + page_count
+        resp["has_next_page"] = (
+            page_count >= payload["limit"] # 返回的列表中的数目不小于要求的数目
+            and count > next_offset # 下一次索引不会超出总数边界
+            and ("offset" not in resp or resp["offset"] == offset) # 索引一致
+        )
+        return resp
+    return run_gen_step(gen_step, async_)
+
+
+@overload
+def share_files_iter(
+    client: None | str | PathLike | P115Client, 
+    payload: str | dict, 
+    /, 
+    page_size: int = 0, 
+    max_depth: int = 1, 
+    app: str = "web", 
+    cooldown: float = 0, 
+    max_workers: None | int = 0, 
+    *, 
+    async_: Literal[False] = False, 
+    **request_kwargs, 
+) -> Iterator[dict]:
+    ...
+@overload
+def share_files_iter(
+    client: None | str | PathLike | P115Client, 
+    payload: str | dict, 
+    /, 
+    page_size: int = 0, 
+    max_depth: int = 1, 
+    app: str = "web", 
+    cooldown: float = 0, 
+    max_workers: None | int = 0, 
+    *, 
+    async_: Literal[True], 
+    **request_kwargs, 
+) -> AsyncIterator[dict]:
+    ...
+def share_files_iter(
+    client: None | str | PathLike | P115Client, 
+    payload: str | dict, 
+    /, 
+    page_size: int = 0, 
+    max_depth: int = 1, 
+    app: str = "web", 
+    cooldown: float = 0, 
+    max_workers: None | int = 0, 
+    *, 
+    async_: Literal[False, True] = False, 
+    **request_kwargs, 
+) -> Iterator[dict] | AsyncIterator[dict]:
+    """分享：拉取一个目录中的文件或目录的数据
+
+    :param client: 115 网盘客户端对象
+    :param payload: 目录的 id 或者详细的查询参数
+    :param page_size: 分页大小，如果 <= 0，则自动确定
+    :param app: 使用此设备的接口
+    :param cooldown: 冷却时间，单位为秒
+    :param max_depth: 最大深度
+    :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
+    :param async_: 是否异步
+    :param request_kwargs: 其它 http 请求参数，会传给具体的请求函数
+
+    :return: 迭代器，每次返回一次接口调用的结果
+    """
+    if isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    if page_size <= 0:
+        page_size = 1_000
+    if isinstance(payload, str):
+        payload = {"share_code": payload}
+    payload = {"cid": 0, "offset": 0, "limit": page_size, **payload, "depth": 1}
+    if not client:
+        client = P115Client("")
+        app = "web"
+    elif isinstance(client, (str, PathLike)):
+        client = P115Client(client)
+    if app in ("", "web", "desktop", "aps"):
+        is_web = True
+        share_snap: Callable = client.share_snap
+    else:
+        is_web = False
+        share_snap = partial(client.share_snap_app, app=app)
+    if cooldown > 0:
+        share_snap = call_sleep(share_snap, duration=cooldown, async_=async_)
+    @as_gen_step
+    def gen_step(payload, submit, /):
+        resp = yield share_snap(payload, async_=async_, **request_kwargs)
+        check_response(resp)
+        depth = resp["depth"] = payload["depth"]
+        data = resp["data"]
+        if not payload.get("offset"):
+            count = data["count"]
+            size = len(data["list"])
+            if count > size:
+                for i in range(size, count, size):
+                    submit({**payload, "offset": i})
+        depth += 1
+        if max_depth < 0 or depth <= max_depth:
+            if is_web:
+                for info in data["list"]:
+                    if "fid" not in info:
+                        submit({**payload, "offset": 0, "cid": info["cid"], "depth": depth})
+            else:
+                for info in data["list"]:
+                    if str(info["fc"]) == "0":
+                        submit({**payload, "offset": 0, "cid": info["fid"], "depth": depth})
+        return resp
+    return conmap(
+        gen_step, 
+        (payload,), 
+        with_submit=True, 
         max_workers=max_workers, 
         async_=async_, 
     )

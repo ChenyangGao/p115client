@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "p115tinydav"
-version = "0.0.7.9"
+version = "0.0.7.10"
 description = "115 tiny WebDAV."
 authors = ["ChenyangGao <wosiwujm@gmail.com>"]
 license = "MIT"
@@ -33,7 +33,7 @@ cachedict = ">=0.0.7"
 mfusepy = "*"
 mimetype_more = ">=0.0.1"
 orjson = "*"
-p115client = ">=0.0.9.8.8.2"
+p115client = ">=0.0.9.8.8.4"
 paramiko = "*"
 psutil = "*"
 pyftpdlib = "*"

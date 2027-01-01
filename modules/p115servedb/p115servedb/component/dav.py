@@ -19,13 +19,13 @@ from urllib.parse import quote
 
 from apsw import Connection, SQLITE_OPEN_READONLY
 from blacksheep import Application, Request, Response, Router
-from blacksheep.contents import Content, StreamedContent
+from blacksheep.contents import Content
 from blacksheep.server.compression import use_gzip_compression
 from blacksheep.server.remotes.forwarding import ForwardedHeadersMiddleware
 from blacksheep.server.responses import json
 from blacksheep_rich_log import middleware_access_log
 from cachedict import TTLDict
-from p115client import P115Client
+from p115client import P115Client, P115URL
 from p115client.tool import get_pic_url, P115QueryDB
 from p115client.util import load_final_image
 from path_predicate import MappingPath
@@ -75,10 +75,10 @@ def make_application(
     debug: bool = False, 
     cache_url: bool = True, 
     use_gzip: bool = True, 
-    proxy_file: bool = False, 
+    m3u8_first: bool = False, 
 ) -> Application:
     CACHE_IMAGE_URL: TTLDict[str, str] = TTLDict(3600-60, maxsize=4096)
-    CACHE_URL: TTLDict[tuple[int, str], str] = TTLDict(3600, maxsize=1024)
+    CACHE_URL: TTLDict[tuple[int, str], P115URL] = TTLDict(3600, maxsize=1024)
     if not isinstance(client, P115Client):
         client = P115Client(client)
     dbfile = fsdecode(dbfile)
@@ -155,7 +155,7 @@ def make_application(
             recursive: bool = False, 
             /, 
         ):
-            for attr in listdir(attr["path"]):
+            for attr in listdir(attr["path"], with_share=False):
                 callabck(attr)
                 recursive and traverse(attr, callabck, recursive)
         if format == "json":
@@ -176,43 +176,6 @@ def make_application(
         xml = await to_thread(make_content)
         return Response(207, content=Content(b"application/xml", xml))
 
-    async def get_file(
-        request: Request, 
-        id: int, 
-        share_code: str = "", 
-        is_video: bool = False, 
-    ) -> Response:
-        user_agent = "😊😆😂🤣"
-        url = await get_url(
-            id, 
-            share_code=share_code, 
-            user_agent=user_agent, 
-            is_video=is_video, 
-        )
-        bytes_range = (request.get_first_header(b"range") or b"").decode("latin-1")
-        try:
-            resp = await client.open(url, bytes_range, async_=True)
-        except Exception:
-            if share_code:
-                key = id, share_code
-            else:
-                key = id, user_agent
-            CACHE_URL.pop(key, None)
-            raise
-        response_headers: list[tuple[bytes, bytes]] = []
-        for hdr in ("accept-ranges", "content-disposition", "content-length", "content-range", "etag"):
-            if val := resp.headers.get(hdr):
-                response_headers.append((hdr.encode("latin-1"), val.encode("latin-1")))
-        content_type = resp.headers.get("content-type", "application/octet-stream").encode("latin-1")
-        async def file():
-            try:
-                f_read = resp.read
-                while not (await request.is_disconnected()) and (data := await f_read(1024 * 64)):
-                    yield data
-            finally:
-                await resp.close()
-        return Response(resp.status, response_headers, content=StreamedContent(content_type, file))
-
     async def get_image_url(sha1: str, /) -> str:
         if cache_url and (url := CACHE_IMAGE_URL.get(sha1)):
             return url
@@ -226,25 +189,31 @@ def make_application(
         return url
 
     async def get_url(
-        id: int, 
+        id: int | dict, 
         /, 
         share_code: str = "", 
         user_agent: str = "", 
-        is_video: bool = False, 
-    ) -> str:
-        if share_code:
-            key = id, share_code
+    ) -> P115URL:
+        from p115client.tool import get_url
+        if isinstance(id, int):
+            id_ = id
         else:
-            key = id, user_agent
+            id_ = id["id"]
+        if share_code:
+            key = id_, share_code
+        else:
+            key = id_, user_agent
         if cache_url and (url := CACHE_URL.get(key)):
             query = URL(url).query
             if int(query.get("t") or query["time"]) - time() > 60 * 5:
                 return url
-        url = await client.download_url(
+        url = await get_url(
+            client, 
             id, 
             share_code=share_code, 
             user_agent=user_agent, 
-            type=("file", "video")[is_video], 
+            m3u8_first=(m3u8_first and not user_agent.startswith(("Mozilla/", "Dalvik/"))), 
+            ensure_without_cookie_header=True, 
             async_=True, 
         )
         if cache_url:
@@ -290,6 +259,7 @@ def make_application(
         id: int = -1, 
         pickcode: str = "", 
         path: str = "/", 
+        share_code: str = "", 
         format: str = "", 
         image: bool = True, 
         tree: bool = False, 
@@ -315,7 +285,7 @@ def make_application(
                 recursive: bool = False, 
                 /, 
             ):
-                for attr in listdir(attr["path"]):
+                for attr in listdir(attr["path"], with_share=False):
                     callabck(attr)
                     recursive and traverse(attr, callabck, recursive)
             match format:
@@ -329,27 +299,21 @@ def make_application(
                     return json(attr)
                 case _:
                     return Response(200, content=Content(b"text/html", theme))
+        name = attr["name"]
         if image and attr["size"] <= 1024 * 1024 * 50:
+            mime = b"application/octet-stream"
             url = await get_image_url(attr["sha1"])
-        elif proxy_file:
-            return await get_file(request, id)
         else:
             user_agent = (request.get_first_header(b"user-agent") or b"").decode("latin-1")
-            url = await get_url(
-                id, 
-                user_agent=user_agent, 
-                is_video=attr["name"].lower().endswith((
-                    ".3gp", ".asf", ".avi", ".dat", ".divx", ".f4v", ".flv", ".iso", ".m2ts", 
-                    ".m3u8", ".m4v", ".mkv", ".mov", ".mp4", ".mpe", ".mpeg", ".mpg", ".mts", 
-                    ".ram", ".rm", ".rmvb", ".ts", ".vob", ".webm", ".wmv", 
-                )), 
-            )
-        name = attr["name"]
+            url = await get_url(attr, share_code=share_code, user_agent=user_agent)
+            if url.get("is_m3u8"):
+                mime = b"application/x-mpegurl"
+                name += ".m3u8"
+            else:
+                mime = guess_mimetype(name)
         return Response(302, [
-            (b"accept-ranges", b"bytes"), 
-            (b"cache-control", b"max-age=300, must-revalidate"), 
             (b"content-disposition", b'''attachment; filename*=UTF-8''%s''' % quote(name).encode("ascii")), 
-            (b"content-type", guess_mimetype(name)), 
+            (b"content-type", mime), 
             (b"etag", b'"%s"'%attr["sha1"].encode("ascii")), 
             (b"location", url.encode("utf-8")), 
         ])

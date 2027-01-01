@@ -83,7 +83,7 @@ parser.add_argument("--sftp", nargs="?", type=int, help="sftp 服务的端口号
 parser.add_argument("--fuse", nargs="?", help="[mfusepy] 虚拟挂载的本地路径，如果为空则自动确定")
 parser.add_argument("--fuse3", nargs="?", help="[pyfuse3] 虚拟挂载的本地路径，如果为空则自动确定")
 parser.add_argument("-nc", "--not-cache-url", action="store_true", help="缓存下载链接")
-parser.add_argument("-pf", "--proxy-file", action="store_true", help="由服务器下载文件后转发给客户端")
+parser.add_argument("-mf", "--m3u8-first", action="store_true", help="[WebDAV] 优先返回 m3u8")
 parser.add_argument("-d", "--debug", action="store_true", help="启用调试，会输出更详细信息")
 parser.add_argument("-uc", "--uvicorn-run-config-path", help="uvicorn 启动时的配置文件路径，会作为关键字参数传给 `uvicorn.run`，支持 JSON、YAML 或 TOML 格式，会根据扩展名确定，不能确定时视为 JSON")
 parser.add_argument("-v", "--version", action="store_true", help="输出版本号")
@@ -285,7 +285,7 @@ def main(argv: None | list[str] = None, /):
         strm_predicate=strm_predicate, 
         debug=args.debug, 
         cache_url=not args.not_cache_url, 
-        proxy_file=args.proxy_file, 
+        m3u8_first=args.m3u8_first, 
     )
 
     from uvicorn import run

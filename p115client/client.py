@@ -86,21 +86,21 @@ _default_search_value = " ".join(printable)
 
 
 def content_maybe_decrypt(content: Buffer, /) -> Buffer:
-    data = to_bytes_view(content)
-    if data[:1].tobytes() + data[-1:].tobytes() not in (b"{}", b"[]", b'""'):
+    data = bytes(content)
+    if data[:1] + data[-1:] not in (b"{}", b"[]", b'""'):
         return ecdh_aes_decrypt(data)
     return content
 
 
 def json_loads(content: Buffer, /):
     try:
-        return loads(to_bytes_view(content))
+        return loads(bytes(content))
     except Exception:
         throw(errno.ENODATA, bytes(content))
 
 
 def json_decrypt_loads(content: Buffer, /):
-    return json_loads(ecdh_aes_decrypt(content))
+    return json_loads(ecdh_aes_decrypt(bytes(content)))
 
 
 def json_maybe_decrypt_loads(content: Buffer, /):
@@ -13345,7 +13345,7 @@ class P115Client(P115OpenClient):
             - show_dir: 0 | 1 = 1 💡 是否显示目录，好像也可以写成 showdir
             - snap: 0 | 1 = <default>
             - source: str = <default>
-            - strict_cid: 0 | 1 = <default>
+            - strict_cid: 0 | 1 = 1 💡 是否强制要求 cid 有效，如果为 0，当 cid 无效时回退到 ``cid=0``
             - sys_dir: int | str = <default>
             - star: 0 | 1 = <default> 💡 是否星标文件
             - stdir: 0 | 1 = <default> 💡 筛选文件时，是否显示目录：1:展示 0:不展示
@@ -13377,8 +13377,8 @@ class P115Client(P115OpenClient):
         if isinstance(payload, (int, str)):
             payload = {"cid": payload}
         payload = {
-            "aid": 1, "count_folders": 1, "limit": 32, "offset": 0, 
-            "record_open_time": 1, "show_dir": 1, "cid": 0, **payload, 
+            "aid": 1, "cid": 0, "count_folders": 1, "limit": 32, "offset": 0, 
+            "record_open_time": 1, "show_dir": 1, "strict_cid": 1, **payload, 
         }
         if payload.keys() & frozenset(("asc", "fc_mix", "o")):
             payload.setdefault("custom_order", 2)
@@ -13537,8 +13537,8 @@ class P115Client(P115OpenClient):
         if isinstance(payload, (int, str)):
             payload = {"cid": payload}
         payload = {
-            "aid": 1, "count_folders": 1, "limit": 32, "offset": 0, 
-            "record_open_time": 1, "show_dir": 1, "cid": 0, **payload, 
+            "aid": 1, "cid": 0, "count_folders": 1, "limit": 32, "offset": 0, 
+            "record_open_time": 1, "show_dir": 1, **payload, 
         }
         if payload.get("o") == "user_otime":
             payload.setdefault("custom_order", "")
@@ -13678,8 +13678,8 @@ class P115Client(P115OpenClient):
         if isinstance(payload, (int, str)):
             payload = {"cid": payload}
         payload = {
-            "aid": 1, "count_folders": 1, "limit": 32, "offset": 0, 
-            "record_open_time": 1, "show_dir": 1, "cid": 0, **payload, 
+            "aid": 1, "cid": 0, "count_folders": 1, "limit": 32, "offset": 0, 
+            "record_open_time": 1, "show_dir": 1, **payload, 
         }
         if payload.keys() & frozenset(("asc", "fc_mix", "o")):
             payload.setdefault("custom_order", 2)
@@ -13815,8 +13815,8 @@ class P115Client(P115OpenClient):
         if isinstance(payload, (int, str)):
             payload = {"cid": payload}
         payload = {
-            "aid": 1, "count_folders": 1, "limit": 32, "offset": 0, 
-            "record_open_time": 1, "show_dir": 1, "cid": 0, **payload, 
+            "aid": 1, "cid": 0, "count_folders": 1, "limit": 32, "offset": 0, 
+            "record_open_time": 1, "show_dir": 1, **payload, 
         }
         if payload.keys() & frozenset(("asc", "fc_mix", "o")):
             payload.setdefault("custom_order", 2)
@@ -19657,6 +19657,9 @@ class P115Client(P115OpenClient):
         """文档预览
 
         GET https://proapi.115.com/{app}/files/preview
+
+        .. caution::
+            不支持预览超过 1GB 的文件
 
         :payload:
             - pickcode: str 💡 提取码
@@ -29744,6 +29747,105 @@ class P115Client(P115OpenClient):
         """
         api = complete_url("/2.0/share/code", base_url=base_url, app=app)
         return self.request(url=api, async_=async_, **request_kwargs)
+
+    @overload
+    def share_receive_list(
+        self, 
+        payload: int | str | dict = 0, 
+        /, 
+        base_url: str | Callable[[], str] = "https://webapi.115.com", 
+        *, 
+        async_: Literal[False] = False, 
+        **request_kwargs, 
+    ) -> dict:
+        ...
+    @overload
+    def share_receive_list(
+        self, 
+        payload: int | str | dict = 0, 
+        /, 
+        base_url: str | Callable[[], str] = "https://webapi.115.com", 
+        *, 
+        async_: Literal[True], 
+        **request_kwargs, 
+    ) -> Coroutine[Any, Any, dict]:
+        ...
+    def share_receive_list(
+        self, 
+        payload: int | str | dict = 0, 
+        /, 
+        base_url: str | Callable[[], str] = "https://webapi.115.com", 
+        *, 
+        async_: Literal[False, True] = False, 
+        **request_kwargs, 
+    ) -> dict | Coroutine[Any, Any, dict]:
+        """接收列表
+
+        GET https://webapi.115.com/share/rlist
+
+        .. note::
+            即使记录已经删除，依然能罗列出来，不过 ``limit`` 较大时，会报响应码 500: Internal Server Error
+
+        :payload:
+            - offset: int = 0
+            - limit: int = 1150
+        """
+        api = complete_url("/share/rlist", base_url=base_url)
+        if isinstance(payload, (int, str)):
+            payload = {"offset": payload}
+        payload = {"limit": 1150, "offset": 0, **payload}
+        return self.request(url=api, params=payload, async_=async_, **request_kwargs)
+
+    @overload
+    def share_receive_list_app(
+        self, 
+        payload: int | str | dict = 0, 
+        /, 
+        app: str = "android", 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[False] = False, 
+        **request_kwargs, 
+    ) -> dict:
+        ...
+    @overload
+    def share_receive_list_app(
+        self, 
+        payload: int | str | dict = 0, 
+        /, 
+        app: str = "android", 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[True], 
+        **request_kwargs, 
+    ) -> Coroutine[Any, Any, dict]:
+        ...
+    def share_receive_list_app(
+        self, 
+        payload: int | str | dict = 0, 
+        /, 
+        app: str = "android", 
+        base_url: str | Callable[[], str] = "https://proapi.115.com", 
+        *, 
+        async_: Literal[False, True] = False, 
+        **request_kwargs, 
+    ) -> dict | Coroutine[Any, Any, dict]:
+        """接收列表
+
+        GET https://proapi.115.com/{app}/2.0/share/rlist
+
+        .. note::
+            即使记录已经删除，依然能罗列出来
+
+        :payload:
+            - offset: int = 0
+            - limit: int = 1150
+        """
+        api = complete_url("/2.0/share/rlist", base_url=base_url, app=app)
+        if isinstance(payload, (int, str)):
+            payload = {"offset": payload}
+        payload = {"limit": 1150, "offset": 0, **payload}
+        return self.request(url=api, params=payload, async_=async_, **request_kwargs)
 
     @overload
     def share_recvcode(

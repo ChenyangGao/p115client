@@ -12,9 +12,11 @@ pip install -U p115servedb
 
 ```console
 $ p115servedb -h
-usage: p115servedb [-h] [-c COOKIES] [-cp COOKIES_PATH] [-H HOST] [-P PORT] [-o STRM_ORIGIN] [-p1 PREDICATE]
-                   [-t1 {ignore,ignore-file,expr,lambda,stmt,module,file,re}] [-p2 STRM_PREDICATE] [-t2 {filter,filter-file,expr,lambda,stmt,module,file,re}]
-                   [-fs] [--ftp [FTP]] [--sftp [SFTP]] [--fuse [FUSE]] [-nc] [-pf] [-d] [-uc UVICORN_RUN_CONFIG_PATH] [-v] [-l]
+usage: p115servedb [-h] [-c COOKIES] [-cp COOKIES_PATH] [-H HOST] [-P PORT] [-o STRM_ORIGIN]
+                   [-p1 PREDICATE] [-t1 {ignore,ignore-file,expr,lambda,stmt,module,file,re}]
+                   [-p2 STRM_PREDICATE] [-t2 {filter,filter-file,expr,lambda,stmt,module,file,re}]
+                   [-fs] [--ftp [FTP]] [--sftp [SFTP]] [--fuse [FUSE]] [--fuse3 [FUSE3]] [-nc]
+                   [-mf] [-d] [-uc UVICORN_RUN_CONFIG_PATH] [-v] [-l]
                    [dbfile]
 
     ╭─────────────────────────── Welcome to 115servedb ────────────────────────────╮
@@ -25,7 +27,7 @@ usage: p115servedb [-h] [-c COOKIES] [-cp COOKIES_PATH] [-H HOST] [-P PORT] [-o 
     │                                                                              │
     │                      license     https://www.gnu.org/licenses/gpl-3.0.txt    │
     │                                                                              │
-    │                      version     0.0.7                                       │
+    │                      version     0.0.8                                       │
     │                                                                              │
     ╰──────────────────────────────────────────────────────────────────────────────╯
 
@@ -86,9 +88,10 @@ options:
                             )'
   --ftp [FTP]           ftp 服务的端口号，默认值：8001，如果为 0 则自动确定
   --sftp [SFTP]         sftp 服务的端口号，默认值：8002，如果为 0 则自动确定
-  --fuse [FUSE]         虚拟挂载的本地路径，如果为空则自动确定
+  --fuse [FUSE]         [mfusepy] 虚拟挂载的本地路径，如果为空则自动确定
+  --fuse3 [FUSE3]       [pyfuse3] 虚拟挂载的本地路径，如果为空则自动确定
   -nc, --not-cache-url  缓存下载链接
-  -pf, --proxy-file     由服务器下载文件后转发给客户端
+  -mf, --m3u8-first     [WebDAV] 优先返回 m3u8
   -d, --debug           启用调试，会输出更详细信息
   -uc, --uvicorn-run-config-path UVICORN_RUN_CONFIG_PATH
                         uvicorn 启动时的配置文件路径，会作为关键字参数传给 `uvicorn.run`，支持 JSON、YAML 或 TOML 格式，会根据扩展名确定，不能确定时视为 JSON

@@ -16,21 +16,44 @@ from sqlitetools import connect, find, query
 from ..util import posix_escape_name
 
 
+def _ensure_str_id(attr: dict, /) -> dict:
+    attr["id"] = str(attr["id"])
+    try:
+        attr["parent_id"] = str(attr["parent_id"])
+    except KeyError:
+        pass
+    return attr
+
+
+def _do_map(func, it, true = True, /):
+    if true:
+        return map(func, it)
+    return it
+
+
 class P115QueryDB:
     """封装了一些常用的数据库查询方法，针对 updatedb 产生的 SQLite 数据库
 
     .. note::
         默认情况下，只有 "id"、"parent_id"、"updated_at" 有索引，所以请自行添加其它需要的索引
     """
-    __slots__ = "con",
+    __slots__ = "con", "str_id"
 
-    def __init__(self, con, /, **connect_kwargs):
+    def __init__(
+        self, 
+        con, 
+        /, 
+        str_id: bool = False, 
+        **connect_kwargs, 
+    ):
+        self.str_id = str_id
         self.con = connect(con, **connect_kwargs)
 
     def get_ancestors(
         self, 
-        id: int = 0, 
+        id: int | str = 0, 
         /, 
+        str_id: None | bool = None, 
     ) -> list[dict]:
         """获取某个文件或目录的祖先节点信息，包括 "id"、"parent_id" 和 "name" 字段
 
@@ -39,7 +62,13 @@ class P115QueryDB:
 
         :return: 当前节点的祖先节点列表，从根目录开始（id 为 0）直到当前节点
         """
-        ancestors = [{"id": 0, "parent_id": 0, "name": ""}]
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
+        dtype = ("INTEGER", "TEXT")[str_id]
+        if str_id:
+            ancestors: list[dict] = [{"id": "0", "parent_id": "0", "name": ""}]
+        else:
+            ancestors = [{"id": 0, "parent_id": 0, "name": ""}]
         if not id:
             return ancestors
         con: Any
@@ -47,24 +76,25 @@ class P115QueryDB:
             con = self.con
         else:
             con = self
-        ls = list(query(con, """\
+        ls = list(query(con, f"""\
 WITH t AS (
     SELECT id, parent_id, name FROM data WHERE id = ?
     UNION ALL
     SELECT data.id, data.parent_id, data.name FROM t JOIN data ON (t.parent_id = data.id)
 )
-SELECT id, parent_id, name FROM t;""", id))
+SELECT cast(id AS {dtype}), cast(parent_id AS {dtype}), name FROM t;""", id))
         if not ls:
             raise FileNotFoundError(errno.ENOENT, id)
-        if ls[-1][1]:
+        if ls[-1][1] not in (0, "0"):
             raise ValueError(f"dangling id: {id}")
         ancestors.extend(dict(zip(("id", "parent_id", "name"), record)) for record in reversed(ls))
         return ancestors
 
     def get_attr(
         self, 
-        id: int = 0, 
+        id: int | str = 0, 
         /, 
+        str_id: None | bool = None, 
     ) -> dict:
         """获取某个文件或目录的信息
 
@@ -73,27 +103,33 @@ SELECT id, parent_id, name FROM t;""", id))
 
         :return: 当前节点的信息字典
         """
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if not id:
-            return {
+            attr = {
                 "id": 0, "parent_id": 0, "name": "", "sha1": "", "size": 0, "pickcode": "", 
                 "is_dir": 1, "is_alive": 1, "extra": None, "created_at": 0, "updated_at": 0, 
             }
-        con: Any
-        if isinstance(self, P115QueryDB):
-            con = self.con
         else:
-            con = self
-        return find(
-            con, 
-            f"SELECT * FROM data WHERE id=? LIMIT 1", 
-            id, 
-            FileNotFoundError(errno.ENOENT, id), 
-            row_factory="dict", 
-        )
+            con: Any
+            if isinstance(self, P115QueryDB):
+                con = self.con
+            else:
+                con = self
+            attr = find(
+                con, 
+                f"SELECT * FROM data WHERE id=? LIMIT 1", 
+                id, 
+                FileNotFoundError(errno.ENOENT, id), 
+                row_factory="dict", 
+            )
+        if attr and str_id:
+            _ensure_str_id(attr)
+        return attr
 
     def get_count_tree(
         self, 
-        id: int = 0, 
+        id: int | str = 0, 
         /, 
     ) -> dict:
         """获取某个文件或目录的信息
@@ -131,7 +167,8 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
         path: str | Sequence[str] = "", 
         parent_id:  int = 0, 
         is_alive: bool = True, 
-    ) -> int:
+        str_id: None | bool = None, 
+    ) -> int | str:
         """查询匹配某个字段的文件或目录的 id
 
         :param self: P115QueryDB 实例或者数据库连接或游标
@@ -143,6 +180,9 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
         :return: 当前节点的 id
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
+        dtype = ("INTEGER", "TEXT")[str_id]
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
@@ -151,14 +191,14 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
         if pickcode:
             return find(
                 con, 
-                f"SELECT id FROM data WHERE pickcode=?{insertion} LIMIT 1", 
+                f"SELECT cast(id AS {dtype}) FROM data WHERE pickcode=?{insertion} LIMIT 1", 
                 pickcode, 
                 default=FileNotFoundError(pickcode), 
             )
         elif sha1:
             return find(
                 con, 
-                f"SELECT id FROM data WHERE sha1=?{insertion} LIMIT 1", 
+                f"SELECT cast(id AS {dtype}) FROM data WHERE sha1=?{insertion} LIMIT 1", 
                 sha1, 
                 default=FileNotFoundError(sha1), 
             )
@@ -169,14 +209,18 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
                 parent_id=parent_id, 
                 is_alive=is_alive, 
             )
-        return 0
+        elif str_id:
+            return "0"
+        else:
+            return 0
 
     def get_parent_id(
         self, 
-        id: int = 0, 
+        id: int | str = 0, 
         /, 
         default: None | int = None, 
-    ) -> int:
+        str_id: None | bool = None, 
+    ) -> int | str:
         """获取某个 id 对应的父 id
 
         :param self: P115QueryDB 实例或者数据库连接或游标
@@ -184,19 +228,22 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
 
         :return: 当前节点的父 id
         """
-        if id == 0:
-            return 0
+        if id in (0, "0"):
+            return id
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
+        dtype = ("INTEGER", "TEXT")[str_id]
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
             con = self
-        sql = "SELECT parent_id FROM data WHERE id=?"
+        sql = f"SELECT cast(parent_id AS {dtype}) FROM data WHERE id=?"
         return find(con, sql, id, FileNotFoundError(errno.ENOENT, id) if default is None else default)
 
     def get_path(
         self, 
-        id: int = 0, 
+        id: int | str = 0, 
         /, 
     ) -> str:
         """获取某个文件或目录的路径
@@ -213,7 +260,7 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
 
     def get_patht(
         self, 
-        id: int = 0, 
+        id: int | str = 0, 
         /, 
     ) -> list[str]:
         """获取某个文件或目录的路径节点元组
@@ -231,10 +278,10 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
     def get_pickcode(
         self, 
         /, 
-        id: int = -1, 
+        id: int | str = -1, 
         sha1: str = "", 
         path: str | Sequence[str] = "", 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         is_alive: bool = True, 
     ) -> str:
         """查询匹配某个字段的文件或目录的提取码
@@ -253,7 +300,7 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
         else:
             con = self
         insertion = " AND is_alive" if is_alive else ""
-        if id >= 0:
+        if int(id) >= 0:
             if not id:
                 return ""
             return find(
@@ -278,10 +325,10 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
     def get_sha1(
         self, 
         /, 
-        id: int = -1, 
+        id: int | str = -1, 
         pickcode: str = "", 
         path: str | Sequence[str] = "", 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         is_alive: bool = True, 
     ) -> str:
         """查询匹配某个字段的文件的 sha1
@@ -300,7 +347,7 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
         else:
             con = self
         insertion = " AND is_alive" if is_alive else ""
-        if id >= 0:
+        if int(id) >= 0:
             if not id:
                 return ""
             return find(
@@ -324,7 +371,7 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
 
     def has_id(
         self, 
-        id: int, 
+        id: int | str, 
         /, 
         is_alive: bool = True, 
     ) -> int:
@@ -336,6 +383,7 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
 
         :return: 如果是 1，则是 True；如果是 0，则是 False
         """
+        id = int(id)
         if id == 0:
             return 1
         elif id < 0:
@@ -352,9 +400,10 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
 
     def is_alive(
         self, 
-        id: int, 
+        id: int | str, 
         /, 
     ) -> bool:
+        id = int(id)
         if not id:
             return True
         con: Any
@@ -369,9 +418,10 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
         /, 
         path: str | Sequence[str] = "", 
         ensure_file: None | bool = None, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         is_alive: bool = True, 
-    ) -> int:
+        str_id: None | bool = None, 
+    ) -> int | str:
         """查询匹配某个路径的文件或目录的信息字典，只返回找到的第 1 个
 
         :param self: P115QueryDB 实例或者数据库连接或游标
@@ -387,22 +437,24 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
         :return: 找到的第 1 个匹配的节点 id
         """
         try:
-            return next(P115QueryDB.iter_id_to_path(
+            return next(P115QueryDB.iter_id_to_path( # type: ignore
                 self, 
                 path=path, 
                 ensure_file=ensure_file, 
                 parent_id=parent_id, 
                 is_alive=is_alive, 
+                str_id=str_id, 
             ))
         except StopIteration:
             raise FileNotFoundError(errno.ENOENT, path) from None
 
     def iter_children(
         self, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         /, 
         fields: Collection[str] = (), 
         ensure_file: None | bool = None, 
+        str_id: None | bool = None, 
     ) -> Iterator[dict]:
         """获取某个目录之下的文件或目录的信息
 
@@ -428,6 +480,8 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
                 )
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
@@ -441,12 +495,13 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
                 sql += " AND NOT is_dir"
             else:
                 sql += " AND is_dir"
-        return query(con, sql, parent_id, row_factory="dict")
+        return _do_map(_ensure_str_id, query(con, sql, parent_id, row_factory="dict"), str_id)
 
     def iter_count_dir(
         self, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         /, 
+        str_id: None | bool = None, 
     ) -> Iterator[dict]:
         """迭代获取所有指定 id 下所有目录节点（包括自己）直属的文件数和目录数
 
@@ -465,11 +520,14 @@ SELECT SUM(is_dir) AS dir_count, SUM(NOT is_dir) AS file_count FROM ids HAVING d
                 }
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
+        dtype = ("INTEGER", "TEXT")[str_id]
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
             con = self
-        sql = """\
+        sql = f"""\
 WITH t AS (
     SELECT id, parent_id, is_dir FROM data WHERE parent_id = ? AND is_alive
     UNION ALL
@@ -479,13 +537,14 @@ WITH t AS (
     FROM t 
     GROUP BY parent_id
 )
-SELECT data.parent_id, count.* FROM count JOIN data USING (id)"""
+SELECT cast(data.parent_id AS {dtype}), count.* FROM count JOIN data USING (id)"""
         return query(con, sql, parent_id, row_factory="dict")
 
     def iter_count_tree(
         self, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         /, 
+        str_id: None | bool = None, 
     ) -> Iterator[dict]:
         """迭代获取所有指定 id 下所有目录节点（包括自己）直属的文件数和目录数，以及子树下的文件数合计和目录数合计
 
@@ -505,7 +564,7 @@ SELECT data.parent_id, count.* FROM count JOIN data USING (id)"""
                     "tree_file_count": int, 
                 }
         """
-        data = {a["id"]: a for a in P115QueryDB.iter_count_dir(self, parent_id)}
+        data = {a["id"]: a for a in P115QueryDB.iter_count_dir(self, parent_id, str_id=str_id)}
         id_to_children = grouped_mapping((a["parent_id"], id) for id, a in data.items())
         def calc(attr: dict, /) -> dict:
             if children := id_to_children.get(attr["id"]):
@@ -524,7 +583,8 @@ SELECT data.parent_id, count.* FROM count JOIN data USING (id)"""
     def iter_dangling_ids(
         self, 
         /, 
-    ) -> Iterator[int]:
+        str_id: None | bool = None, 
+    ) -> Iterator[int] | Iterator[str]:
         """罗列所有悬空的文件或目录的 id
 
         .. note::
@@ -535,6 +595,8 @@ SELECT data.parent_id, count.* FROM count JOIN data USING (id)"""
         :return: 迭代器，一组目录的 id
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
@@ -548,12 +610,13 @@ WITH dangling_ids(id) AS (
     SELECT data.id FROM dangling_ids JOIN data ON (dangling_ids.id = data.parent_id)
 )
 SELECT id FROM dangling_ids"""
-        return query(con, sql, row_factory="one")
+        return _do_map(str, query(con, sql, row_factory="one"), str_id)
 
     def iter_dangling_parent_ids(
         self, 
         /, 
-    ) -> Iterator[int]:
+        str_id: None | bool = None, 
+    ) -> Iterator[int] | Iterator[str]:
         """罗列所有悬空的 parent_id
 
         .. note::
@@ -564,6 +627,8 @@ SELECT id FROM dangling_ids"""
         :return: 迭代器，一组目录的 id
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
@@ -575,12 +640,12 @@ FROM
     data AS d1 LEFT JOIN data AS d2 ON (d1.parent_id = d2.id)
 WHERE
     d1.parent_id AND d2.id IS NULL"""
-        return query(con, sql, row_factory="one")
+        return _do_map(str, query(con, sql, row_factory="one"), str_id)
 
     @overload
     def iter_descendants(
         self, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         /, 
         min_depth: int = 1, 
         max_depth: int = -1, 
@@ -589,12 +654,13 @@ WHERE
         escape: None | bool | Callable[[str], str] = True, 
         ensure_file: None | bool = None, 
         topdown: None | bool = True, 
+        str_id: None | bool = None, 
     ) -> Iterator[Any]:
         ...
     @overload
     def iter_descendants(
         self, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         /, 
         min_depth: int = 1, 
         max_depth: int = -1, 
@@ -603,11 +669,12 @@ WHERE
         escape: None | bool | Callable[[str], str] = True, 
         ensure_file: None | bool = None, 
         topdown: None | bool = True, 
+        str_id: None | bool = None, 
     ) -> Iterator[dict]:
         ...
     def iter_descendants(
         self, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         /, 
         min_depth: int = 1, 
         max_depth: int = -1, 
@@ -616,6 +683,7 @@ WHERE
         escape: None | bool | Callable[[str], str] = True, 
         ensure_file: None | bool = None, 
         topdown: None | bool = True, 
+        str_id: None | bool = None, 
     ) -> Iterator:
         """获取某个目录之下的所有节点信息
 
@@ -667,6 +735,8 @@ WHERE
         if 0 <= max_depth < min_depth:
             return
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
@@ -697,19 +767,13 @@ WHERE
         ancestors: list[dict] = []
         dir_: str = ""
         reldir: str = ""
-        if parent_id:
-            if with_ancestors or with_path:
-                ancestors = P115QueryDB.get_ancestors(con, parent_id)
-                if with_path:
-                    if escape is None:
-                        dir_ = "".join(a["name"] + "/" for a in ancestors)
-                    else:
-                        dir_ = "".join(escape(a["name"]) + "/" for a in ancestors)
-        else:
-            if with_ancestors:
-                ancestors = [{"id": 0, "parent_id": 0, "name": ""}]
+        if with_ancestors or with_path:
+            ancestors = P115QueryDB.get_ancestors(con, parent_id, str_id=str_id)
             if with_path:
-                dir_ = "/"
+                if escape is None:
+                    dir_ = "".join(a["name"] + "/" for a in ancestors)
+                else:
+                    dir_ = "".join(escape(a["name"]) + "/" for a in ancestors)
         def may_yield(attr: dict, /):
             if ensure_file is None or (attr["is_dir"] ^ ensure_file):
                 if field:
@@ -729,6 +793,7 @@ WHERE
                     parent_id, 
                     fields=children_fields, 
                     ensure_file=children_ensure_file, 
+                    str_id=str_id, 
                 ):
                     if with_depth:
                         attr["depth"] = depth
@@ -763,6 +828,7 @@ WHERE
                     parent_id, 
                     fields=children_fields, 
                     ensure_file=children_ensure_file, 
+                    str_id=str_id, 
                 ))), ancestors, dir_, reldir)]
             depth = 0
             while depth >= 0:
@@ -794,6 +860,7 @@ WHERE
                             attr["id"], 
                             fields=children_fields, 
                             ensure_file=children_ensure_file, 
+                            str_id=str_id, 
                         )))
                         quadruple = (
                             attrs, 
@@ -818,30 +885,33 @@ WHERE
     @overload
     def iter_descendants_bfs(
         self, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         /, 
         *, 
         fields: str, 
         escape: None | bool | Callable[[str], str] = True, 
+        str_id: None | bool = None, 
     ) -> Iterator[Any]:
         ...
     @overload
     def iter_descendants_bfs(
         self, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         /, 
         *, 
         fields: Collection[str] | bool = True, 
         escape: None | bool | Callable[[str], str] = True, 
+        str_id: None | bool = None, 
     ) -> Iterator[dict]:
         ...
     def iter_descendants_bfs(
         self, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         /, 
         *, 
         fields: str | Collection[str] | bool = True, 
         escape: None | bool | Callable[[str], str] = True, 
+        str_id: None | bool = None, 
     ) -> Iterator:
         """获取某个目录之下的所有节点信息
 
@@ -877,6 +947,8 @@ WHERE
                 )
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
@@ -918,24 +990,24 @@ WITH t AS (
     SELECT {fields2} FROM t JOIN data ON(t.is_dir AND t.id = data.parent_id) WHERE data.is_alive
 ) SELECT * FROM t"""
         row_factory: str | Callable = "any"
+        to_str: None | Callable = None
+        if field:
+            if field in ("id", "parent_id"):
+                to_str = str
+        else:
+            to_str = _ensure_str_id
         if with_depth or with_ancestors or with_path or with_relpath:
             if with_depth:
                 d_depth = {parent_id: 0}
             if with_ancestors or with_path:
-                if parent_id:
-                    ancestors = P115QueryDB.get_ancestors(con, parent_id)
-                    if with_ancestors:
-                        d_ancestors = {parent_id: ancestors}
-                    if with_path:
-                        if escape is None:
-                            d_path = {parent_id: "".join(a["name"] + "/" for a in ancestors)}
-                        else:
-                            d_path = {parent_id: "".join(escape(a["name"]) + "/" for a in ancestors)}
-                else:
-                    if with_ancestors:
-                        d_ancestors = {0: [{"id": 0, "parent_id": 0, "name": ""}]}
-                    if with_path:
-                        d_path = {0: "/"}
+                ancestors = P115QueryDB.get_ancestors(con, parent_id, str_id=str_id)
+                if with_ancestors:
+                    d_ancestors = {parent_id: ancestors}
+                if with_path:
+                    if escape is None:
+                        d_path = {parent_id: "".join(a["name"] + "/" for a in ancestors)}
+                    else:
+                        d_path = {parent_id: "".join(escape(a["name"]) + "/" for a in ancestors)}
             if with_relpath:
                 d_relpath = {parent_id: ""}
             cursor_fields: None | tuple[str, ...] = None
@@ -948,7 +1020,11 @@ WITH t AS (
                 if with_depth:
                     d_depth[id] = attr["depth"] = d_depth[pid] + 1
                 if with_ancestors:
-                    attr["ancestors"] = [*d_ancestors[pid], {"id": id, "parent_id": pid, "name": name}]
+                    if str_id:
+                        ans = {"id": str(id), "parent_id": str(pid), "name": name}
+                    else:
+                        ans = {"id": id, "parent_id": pid, "name": name}
+                    attr["ancestors"] = [*d_ancestors[pid], ans]
                 if escape is not None and (with_path or with_relpath):
                     name = escape(name)
                 if with_path:
@@ -969,11 +1045,12 @@ WITH t AS (
             row_factory = "one"
         else:
             row_factory = "dict"
-        return query(con, sql, row_factory=row_factory)
+        return _do_map(to_str, query(con, sql, row_factory=row_factory), str_id and to_str)
 
     def iter_dup_files(
         self, 
         /, 
+        str_id: None | bool = None, 
     ) -> Iterator[dict]:
         """罗列所有重复文件
 
@@ -982,6 +1059,8 @@ WITH t AS (
         :return: 迭代器，一组文件的信息
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
@@ -997,14 +1076,15 @@ WITH stats AS (
     WINDOW w AS (PARTITION BY sha1, size)
 )
 SELECT * FROM stats WHERE total > 1"""
-        return query(con, sql, row_factory="dict")
+        return _do_map(_ensure_str_id, query(con, sql, row_factory="dict"), str_id)
 
     def iter_existing_id(
         self, 
-        ids: Iterable[int], 
+        ids: Iterable[int | str], 
         /, 
         is_alive: bool = True, 
-    ) -> Iterator[int]:
+        str_id: None | bool = None, 
+    ) -> Iterator[int] | Iterator[str]:
         """筛选出一系列 id 中，在数据库中存在的
 
         :param self: P115QueryDB 实例或者数据库连接或游标
@@ -1014,21 +1094,24 @@ SELECT * FROM stats WHERE total > 1"""
         :return: 一系列 id 中在数据库中存在的那些的迭代器（实际直接返回一个游标）
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
             con = self
-        sql = "SELECT id FROM data WHERE id IN (%s)" % (",".join(map("%d".__mod__, ids)) or "NULL")
+        sql = "SELECT id FROM data WHERE id IN (%s)" % (",".join(map(str, ids)) or "NULL")
         if is_alive:
             sql += " AND is_alive"
-        return query(con, sql, row_factory="one")
+        return _do_map(str, query(con, sql, row_factory="one"), str_id)
 
     def iter_id_to_parent_id(
         self, 
-        ids: Iterable[int], 
+        ids: Iterable[int | str], 
         /, 
         recursive: bool = False, 
-    ) -> Iterator[tuple[int, int]]:
+        str_id: None | bool = None, 
+    ) -> Iterator[tuple[int, int]] | Iterator[tuple[str, str]]:
         """找出一系列 id 所对应的父 id，返回 ``(id, parent_id)`` 的 2 元组
 
         :param self: P115QueryDB 实例或者数据库连接或游标
@@ -1038,20 +1121,23 @@ SELECT * FROM stats WHERE total > 1"""
         :return: 迭代器，产生 ``(id, parent_id)`` 的 2 元组（实际直接返回一个游标）
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
+        dtype = ("INTEGER", "TEXT")[str_id]
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
             con = self
         s_ids = "(%s)" % (",".join(map(str, ids)) or "NULL")
         if recursive:
-            sql = """\
+            sql = f"""\
 WITH pairs AS (
     SELECT id, parent_id FROM data WHERE id IN %s
     UNION ALL
     SELECT data.id, data.parent_id FROM pairs JOIN data ON (pairs.parent_id = data.id)
-) SELECT * FROM pairs""" % s_ids
+) SELECT cast(id AS {dtype}), cast(parent_id AS {dtype}) FROM pairs""" % s_ids
         else:
-            sql = "SELECT id, parent_id FROM data WHERE id IN %s" % s_ids
+            sql = f"SELECT cast(id AS {dtype}), cast(parent_id AS {dtype}) FROM data WHERE id IN %s" % s_ids
         return query(con, sql)
 
     def iter_id_to_path(
@@ -1059,9 +1145,10 @@ WITH pairs AS (
         /, 
         path: str | Sequence[str] = "", 
         ensure_file: None | bool = None, 
-        parent_id: int = 0, 
+        parent_id: int | str = 0, 
         is_alive: bool = True, 
-    ) -> Iterator[int]:
+        str_id: None | bool = None, 
+    ) -> Iterator[int] | Iterator[str]:
         """查询匹配某个路径的文件或目录的信息字典
 
         .. note::
@@ -1080,6 +1167,8 @@ WITH pairs AS (
         :return: 迭代器，产生一组匹配指定路径的（文件或目录）节点的 id
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
@@ -1097,7 +1186,7 @@ WITH pairs AS (
         if len(patht) > 2:
             sql = f"SELECT id FROM data WHERE parent_id=? AND name=?{insertion} AND is_dir LIMIT 1"
             for name in patht[1:-1]:
-                parent_id = find(con, sql, (parent_id, name), default=-1)
+                parent_id = cast(int, find(con, sql, (parent_id, name), default=-1))
                 if parent_id < 0:
                     return iter(())
         sql = f"SELECT id FROM data WHERE parent_id=? AND name=?{insertion}"
@@ -1107,13 +1196,14 @@ WITH pairs AS (
             sql += " AND NOT is_dir"
         else:
             sql += " AND is_dir LIMIT 1"
-        return query(con, sql, (parent_id, patht[-1]), row_factory="one")
+        return _do_map(str, query(con, sql, (parent_id, patht[-1]), row_factory="one"), str_id)
 
     def iter_parent_id(
         self, 
-        ids: Iterable[int], 
+        ids: Iterable[int | str], 
         /, 
-    ) -> Iterator[int]:
+        str_id: None | bool = None, 
+    ) -> Iterator[int] | Iterator[str]:
         """找出一系列 id 所对应的父 id
 
         :param self: P115QueryDB 实例或者数据库连接或游标
@@ -1122,17 +1212,20 @@ WITH pairs AS (
         :return: 它们的父 id 的迭代器（实际直接返回一个游标）
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
             con = self
-        sql = "SELECT parent_id FROM data WHERE id IN (%s)" % (",".join(map("%d".__mod__, ids)) or "NULL")
-        return query(con, sql, row_factory="one")
+        sql = "SELECT parent_id FROM data WHERE id IN (%s)" % (",".join(map(str, ids)) or "NULL")
+        return _do_map(str, query(con, sql, row_factory="one"), str_id)
 
     def select_na_ids(
         self, 
         /, 
-    ) -> set[int]:
+        str_id: None | bool = None, 
+    ) -> set[int] | set[str]:
         """找出所有的失效节点和悬空节点的 id
 
         .. note::
@@ -1143,14 +1236,17 @@ WITH pairs AS (
         :return: 一组悬空节点的 id 的集合
         """
         con: Any
+        if str_id is None:
+            str_id = getattr(self, "str_id", False)
+        dtype = ("INTEGER", "TEXT")[str_id]
         if isinstance(self, P115QueryDB):
             con = self.con
         else:
             con = self
-        ok_ids: set[int] = set(query(con, "SELECT id FROM data WHERE NOT is_alive", row_factory="one"))
-        na_ids: set[int] = set()
-        d = dict(query(con, "SELECT id, parent_id FROM data WHERE is_alive"))
-        temp: list[int] = []
+        ok_ids: set = set(query(con, f"SELECT cast(id AS {dtype}) FROM data WHERE NOT is_alive", row_factory="one"))
+        na_ids: set = set()
+        d = dict(query(con, f"SELECT cast(id AS {dtype}), cast(parent_id AS {dtype}) FROM data WHERE is_alive"))
+        temp: list = []
         push = temp.append
         clear = temp.clear
         update_ok = ok_ids.update
@@ -1174,4 +1270,3 @@ WITH pairs AS (
                 clear()
         return na_ids
 
-# TODO: 支持输出的 id 类数据是 str 类型的，包括 ancestors 中的

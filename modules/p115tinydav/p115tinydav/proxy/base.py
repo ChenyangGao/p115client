@@ -7,7 +7,7 @@ import errno
 from contextlib import closing
 from os import fsdecode, stat_result, PathLike
 from stat import S_IFDIR, S_IFREG, S_IFLNK
-from typing import cast
+from typing import cast, Any
 from urllib.parse import quote
 
 from apsw import Connection, SQLITE_OPEN_READONLY
@@ -53,7 +53,7 @@ class DavFS:
             return list(querydb.iter_children(id))
 
     def mkdir(self, /, path: str):
-        resp = request(
+        resp: Any = request(
             self.make_url(path), 
             "MKCOL", 
             raise_for_status=False, 
@@ -62,7 +62,7 @@ class DavFS:
         raise_for_status(resp.status)
 
     def copy(self, /, src: str, dst: str):
-        resp = request(
+        resp: Any = request(
             self.make_url(src), 
             "COPY", 
             headers={"Destination": self.make_url(dst), "Overwrite": "F"}, # type: ignore
@@ -72,7 +72,7 @@ class DavFS:
         raise_for_status(resp.status)
 
     def rename(self, /, src: str, dst: str):
-        resp = request(
+        resp: Any = request(
             self.make_url(src), 
             "MOVE", 
             headers={"Destination": self.make_url(dst), "Overwrite": "F"}, # type: ignore
@@ -82,7 +82,7 @@ class DavFS:
         raise_for_status(resp.status)
 
     def remove(self, /, path: str):
-        resp = request(
+        resp: Any = request(
             self.make_url(path), 
             "DELETE", 
             raise_for_status=False, 
@@ -99,10 +99,10 @@ class DavFS:
         )
 
     def get_url(self, /, path: str) -> str:
-        id = self.querydb.get_id(path=path)
-        resp = request(
+        attr = self.attr(path)
+        resp: Any = request(
             self.make_url(path), 
-            params={"file": 1, "id": id}, 
+            params={"file": 1, "id": attr["id"]}, 
             headers={"user-agent": ""}, # type: ignore
             raise_for_status=False, 
             parse=..., 

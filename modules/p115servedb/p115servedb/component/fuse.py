@@ -37,7 +37,7 @@ def attr_to_stat(attr: Mapping, /) -> dict:
         mode |= S_IFLNK
     return {
         "st_mode": mode, 
-        "st_ino": attr["id"], 
+        "st_ino": attr.get("id", 0), 
         "st_dev": 0, 
         "st_nlink": 1, 
         "st_uid": 0, 

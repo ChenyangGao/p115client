@@ -47,7 +47,7 @@ def attr_to_entry(attr: dict, /) -> EntryAttributes:
     if attr.get("is_link"):
         mode |= S_IFLNK
     entry = EntryAttributes()
-    entry.st_ino = attr["id"]
+    entry.st_ino = attr.get("id", 0)
     entry.st_mode = mode
     entry.st_nlink = 1
     entry.st_uid = 0
@@ -138,7 +138,7 @@ class P115FuseOperations(Operations):
         if strm := attr.get("strm"):
             file: Any = BytesIO(strm.encode("utf-8"))
         else:
-            url = await to_thread(self.fs.get_url, attr)
+            url = await to_thread(self.fs.geturl, attr)
             file = await AsyncHTTPFileReader.new(url, headers=url.headers)
         fid = id(file)
         self._id_file_map[fid] = file

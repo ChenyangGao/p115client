@@ -5,7 +5,7 @@ __all__ = ["make_application"]
 
 from asyncio import create_task, sleep, to_thread, Lock, Task, Queue
 from collections import defaultdict, deque
-from collections.abc import MutableMapping
+from collections.abc import Iterable, MutableMapping
 from contextlib import suppress
 from email.utils import formatdate
 from gc import collect
@@ -149,7 +149,7 @@ def make_application(
     if debug:
         logger.level = 10 # logging.DEBUG
     write_lock = Lock()
-    d_read_lock: defaultdict[Any, Lock] = defaultdict(Lock)
+    share_read_lock = Lock()
 
     @app.on_middlewares_configuration
     def configure_forwarded_headers(app: Application):
@@ -330,23 +330,32 @@ CREATE TABLE IF NOT EXISTS cache_share(
             write(b"<d:resourcetype></d:resourcetype>")
         write(b"</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>")
 
-    async def cache_share(share_code: str, /, con: Connection) -> tuple[dict[str, dict], defaultdict[str, list[dict]]]:
+    cache_share_task_running: dict[str, Task] = dict()
+
+    async def cache_share_fetch(share_code: str, /, con: Connection):
+        file_list = [a async for a in share_iter_files(client, share_code, async_=True)]
+        await to_thread(
+            execute, 
+            con, 
+            "INSERT OR REPLACE INTO cache_share(share_code, data) VALUES (?, ?)", 
+            (share_code, dumps(file_list)), 
+            commit=True, 
+        )
+
+    async def cache_share(share_code: str, /, con: Connection) -> tuple[None, None] | tuple[dict[str, dict], defaultdict[str, list[dict]]]:
         from posixpath import split as splitpath
         try:
             return CACHE_SHARE[share_code]
-        except KeyError as e:
-            async with d_read_lock[share_code]:
+        except KeyError:
+            async with share_read_lock:
                 if share_code in CACHE_SHARE:
                     return CACHE_SHARE[share_code]
                 data = find(con, "SELECT data FROM cache_share WHERE share_code=?", share_code, default=b"null")
                 if data == b"null":
-                    file_list = [a async for a in share_iter_files(client, share_code, async_=True)]
-                    execute(
-                        con, 
-                        "INSERT OR REPLACE INTO cache_share(share_code, data) VALUES (?, ?)", 
-                        (share_code, dumps(file_list)), 
-                        commit=True, 
-                    )
+                    if share_code not in cache_share_task_running:
+                        task = cache_share_task_running["share_code"] = create_task(cache_share_fetch(share_code, con=con))
+                        task.add_done_callback(lambda *_: cache_share_task_running.pop(share_code, None))
+                    return None, None
                 else:
                     file_list = loads(data)
                 path_to_attr: dict[str, dict] = {}
@@ -354,15 +363,15 @@ CREATE TABLE IF NOT EXISTS cache_share(
                 seen: set[str] = set()
                 for attr in file_list:
                     path = attr["relpath"]
-                    path_to_attr[path] = attr
+                    cast(dict, path_to_attr)[path] = attr
                     dir_ = path[:-len(attr["name"])-1]
-                    dirname_to_listdir[dir_].append(attr)
+                    cast(dict, dirname_to_listdir)[dir_].append(attr)
                     while dir_ and dir_ not in seen:
                         path = dir_
                         dir_, name = splitpath(path)
                         attr = {"is_dir": True, "name": name, "relpath": path}
-                        path_to_attr[path] = attr
-                        dirname_to_listdir[dir_].append(attr)
+                        cast(dict, path_to_attr)[path] = attr
+                        cast(dict, dirname_to_listdir)[dir_].append(attr)
                         seen.add(path)
                 t = CACHE_SHARE[share_code] = (path_to_attr, dirname_to_listdir)
                 return t
@@ -379,7 +388,7 @@ CREATE TABLE IF NOT EXISTS cache_share(
         force_refresh = time() - share_list_last_called_t < REFRESH_COOLDOWN
         if share_list is None or force_refresh:
             last_t = share_list_last_called_t
-            async with d_read_lock[""]:
+            async with share_read_lock:
                 if share_list_last_called_t == last_t:
                     if force_refresh:
                         data = b"null"
@@ -408,10 +417,13 @@ CREATE TABLE IF NOT EXISTS cache_share(
 
         async def iter_descendants(share_code: str, /):
             _, dirname_to_listdir = await cache_share(share_code, con=con)
+            if dirname_to_listdir is None:
+                yield {"is_dir": False, "id": -1, "parent_id": 0, "name": "加载中，请稍后再访问", "relpath": "加载中，请稍后再访问"}
+                return
             dq = deque(("",))
             push, pop = dq.append, dq.popleft
             while dq:
-                for attr in dirname_to_listdir[pop()]:
+                for attr in cast(dict, dirname_to_listdir)[pop()]:
                     yield attr
                     if attr["is_dir"]:
                         push(attr["relpath"])
@@ -455,8 +467,10 @@ CREATE TABLE IF NOT EXISTS cache_share(
         share_code = name.partition(" ")[0]
         path_to_attr, dirname_to_listdir = await cache_share(share_code, con=con)
         if relpath:
+            if path_to_attr is None:
+                return Response(503)
             try:
-                attr = path_to_attr[relpath]
+                attr: dict = cast(dict, path_to_attr)[relpath]
             except KeyError:
                 raise FileNotFoundError(2, "/" + path) from None
         else:
@@ -472,7 +486,7 @@ CREATE TABLE IF NOT EXISTS cache_share(
             dq = deque((relpath,))
             push, pop = dq.append, dq.popleft
             while dq:
-                for attr in dirname_to_listdir[pop()]:
+                for attr in cast(dict, dirname_to_listdir)[pop()]:
                     yield attr
                     if attr["is_dir"]:
                         push(attr["relpath"])
@@ -483,8 +497,10 @@ CREATE TABLE IF NOT EXISTS cache_share(
             file_list = [attr]
             if depth == b"0" or not attr["is_dir"]:
                 return json(file_list)
-            if depth == b"1":
-                it = dirname_to_listdir[relpath]
+            if path_to_attr is None:
+                it: Iterable[dict] = ({"is_dir": False, "id": -1, "parent_id": 0, "name": "加载中，请稍后再访问", "relpath": "加载中，请稍后再访问"},)
+            elif depth == b"1":
+                it = cast(dict, dirname_to_listdir)[relpath]
             else:
                 it = iter_descendants(relpath)
             for attr in it:
@@ -496,8 +512,10 @@ CREATE TABLE IF NOT EXISTS cache_share(
         write(b'<?xml version="1.0" ?>\n<d:multistatus xmlns:d="DAV:">')
         write_attr_content(write, attr, dir_)
         if depth != b"0" and attr["is_dir"]:
-            if depth == b"1":
-                it = dirname_to_listdir[relpath]
+            if path_to_attr is None:
+                it = ({"is_dir": False, "id": -1, "parent_id": 0, "name": "加载中，请稍后再访问", "relpath": "加载中，请稍后再访问"},)
+            elif depth == b"1":
+                it = cast(dict, dirname_to_listdir)[relpath]
             else:
                 it = iter_descendants(relpath)
             for attr in it:
@@ -704,8 +722,10 @@ CREATE TABLE IF NOT EXISTS cache_share(
             name, _, relpath = path[7:].partition("/")
             share_code = name.partition(" ")[0]
             path_to_attr, _ = await cache_share(share_code, con=con)
+            if path_to_attr is None:
+                return Response(503)
             if relpath in path_to_attr:
-                attr = path_to_attr[relpath]
+                attr = cast(dict, path_to_attr)[relpath]
                 url = await get_url(attr["id"], share_code=share_code)
                 name = attr["name"]
                 return Response(302, [

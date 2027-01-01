@@ -162,8 +162,8 @@ CREATE TABLE IF NOT EXISTS data (
 CREATE TABLE IF NOT EXISTS link (
     id INTEGER PRIMARY KEY AUTOINCREMENT,  -- 自动生成的 id，不要自己传
     parent_id INTEGER NOT NULL DEFAULT 0,  -- 上级目录的 id
-    name TEXT NOT NULL DEFAULT ''          -- 名字
-    ref_id INTEGER NOT NULL,               -- 引用的文件或目录 id
+    name TEXT NOT NULL DEFAULT '',         -- 名字
+    ref_id INTEGER NOT NULL                -- 引用的文件或目录 id
 );
 
 -- fs_event 表，用来保存文件系统变更（由 data 表触发）

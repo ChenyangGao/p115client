@@ -250,10 +250,10 @@ def normalize_attr_web(
         if "pickcode" in attr:
             attr["pick_code"] = attr["pickcode"]
         attr["ico"] = info.get("ico", "folder" if is_dir else "")
-        if "te" in info:
-            attr["mtime"] = attr["user_utime"] = to_int(info["te"])
         if "tp" in info:
             attr["ctime"] = attr["user_ptime"] = to_int(info["tp"])
+        if "te" in info:
+            attr["mtime"] = attr["user_utime"] = to_int(info["te"])
         if "to" in info:
             attr["atime"] = attr["user_otime"] = to_int(info["to"])
         if "tu" in info:
@@ -394,7 +394,7 @@ def normalize_attr_app(
             attr["ctime"] = attr["user_ptime"] = to_int(info["uppt"])
         if "upt" in info: # ptime
             attr["mtime"] = attr["user_utime"] = to_int(info["upt"])
-        if "uet" in info: # utime
+        if "uet" in info: # utime，⚠️  但实际上好像和 ptime 相同
             attr["utime"] = to_int(info["uet"])
         for key, name in (
             ("aid", "area_id"),           # 域 id，表示文件的状态：1:正常 7:删除(回收站) 120:彻底删除

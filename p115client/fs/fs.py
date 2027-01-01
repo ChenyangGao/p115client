@@ -455,6 +455,7 @@ class P115FileSystem(P115FileSystemBase[P115Path]):
             ))
         return run_gen_step(gen_step, async_)
 
+    # TODO: 使用快速算法，根据 mtime，通过少量获取就能断定是否有更新
     @overload
     def iterdir(
         self, 

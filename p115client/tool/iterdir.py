@@ -48,6 +48,7 @@ from ..util import (
 )
 
 from .attr import normalize_attr, _get_id, update_resp_ancestors, overview_attr
+from .fs_files import share_files_iter
 from .iter_nodes import iter_fs_nodes
 
 
@@ -2105,7 +2106,9 @@ def share_iterdir(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     ensure_file: None | bool = None, 
+    max_depth: int = 1, 
     cooldown: float = 0, 
+    max_workers: None | int = 0, 
     app: str = "android", 
     *, 
     async_: Literal[False] = False, 
@@ -2128,7 +2131,9 @@ def share_iterdir(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     ensure_file: None | bool = None, 
+    max_depth: int = 1, 
     cooldown: float = 0, 
+    max_workers: None | int = 0, 
     app: str = "android", 
     *, 
     async_: Literal[True], 
@@ -2150,7 +2155,9 @@ def share_iterdir(
     with_path: bool = False, 
     escape: None | bool | Callable[[str], str] = True, 
     ensure_file: None | bool = None, 
+    max_depth: int = 1, 
     cooldown: float = 0, 
+    max_workers: None | int = 0, 
     app: str = "android", 
     *, 
     async_: Literal[False, True] = False, 
@@ -2192,8 +2199,10 @@ def share_iterdir(
         - False: 必须是目录
         - None: 可以是目录或文件
 
-    :param cooldown: 冷却时间，单位为秒
+    :param max_depth: 最大深度
     :param app: 使用指定 app（设备）的接口
+    :param cooldown: 冷却时间，单位为秒
+    :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
 
@@ -2215,93 +2224,67 @@ def share_iterdir(
         app = "web"
     elif isinstance(client, (str, PathLike)):
         client = P115Client(client)
-    if app in ("", "web", "desktop", "aps"):
-        share_snap: Callable = client.share_snap
-    else:
-        share_snap = partial(client.share_snap_app, app=app)
-    if cooldown > 0:
-        share_snap = call_sleep(share_snap, duration=cooldown, async_=async_)
-    if page_size <= 0:
-        page_size = 1_000
     payload = cast(dict, share_extract_payload(share_code))
     if receive_code:
         payload["receive_code"] = receive_code
+    payload.update(cid=cid, offset=start, asc=asc, o=order)
     if id_to_dirnode is None:
         id_to_dirnode = ID_TO_DIRNODE_CACHE[payload["share_code"]]
-    elif id_to_dirnode is ...:
+    elif id_to_dirnode is ... and (with_ancestors or with_path):
         id_to_dirnode = {}
     def gen_step():
-        if with_ancestors:
+        share_code = payload["share_code"]
+        receive_code = payload.get("receive_code", "")
+        if with_ancestors or with_path:
             from .attr import share_get_ancestors
-            ancestors = yield share_get_ancestors(
+            yield share_get_ancestors(
                 client, 
-                payload["share_code"], 
-                payload.get("receive_code", ""), 
+                share_code, 
+                receive_code, 
                 cid, 
                 id_to_dirnode=id_to_dirnode, 
                 async_=async_, 
                 **request_kwargs, 
             )
-        if with_path:
-            from .attr import share_get_path
-            if cid:
-                dir = yield share_get_path(
-                    client, 
-                    payload["share_code"], 
-                    payload.get("receive_code", ""), 
-                    cid, 
-                    escape=escape, 
-                    id_to_dirnode=id_to_dirnode, 
-                    async_=async_, 
-                    **request_kwargs, 
-                )
-                dir += "/"
-            else:
-                dir = "/"
-        offset = start
-        payload.update({
-            "cid": cid, 
-            "limit": page_size, 
-            "offset": offset, 
-            "asc": asc, 
-            "o": order, 
-        })
-        while True:
-            resp = yield share_snap(
-                payload, 
-                async_=async_, 
-                **request_kwargs, 
-            )
-            check_response(resp)
-            count = resp["data"]["count"]
-            if not count:
-                return
-            for attr in resp["data"]["list"]:
-                attr["share_code"] = share_code
-                attr["receive_code"] = receive_code
-                if id_to_dirnode is not ...:
+        with with_iter_next(share_files_iter(
+            client, 
+            payload, 
+            page_size=page_size, 
+            max_depth=max_depth, 
+            app=app, 
+            cooldown=cooldown, 
+            max_workers=max_workers, 
+            async_=async_, 
+            **request_kwargs, 
+        )) as get_next:
+            while True:
+                resp = yield get_next()
+                if not receive_code:
+                    receive_code = resp["data"]["shareinfo"]["receive_code"]
+                for attr in resp["data"]["list"]:
+                    attr["share_code"] = share_code
+                    attr["receive_code"] = receive_code
                     oattr = overview_attr(attr)
-                    if oattr.is_dir:
-                        id_to_dirnode_set(id_to_dirnode, oattr.id, (oattr.name, oattr.parent_id))
-                if normalize_attr is not None:
-                    attr = normalize_attr(attr)
-                if ensure_file is None or ensure_file ^ attr["is_dir"]:
-                    if with_ancestors:
-                        attr["ancestors"] = [*ancestors, {
-                            "id": attr["id"], 
-                            "name": attr["name"], 
-                            "parent_id": attr["parent_id"], 
-                        }]
-                    if with_path:
-                        name = attr["name"]
-                        if escape:
-                            name = escape(name)
-                        attr["path"] = dir + name
-                    yield Yield(attr)
-            offset += len(resp["data"]["list"])
-            if offset >= count:
-                break
-            payload["offset"] = offset
+                    if id_to_dirnode is not ...:
+                        if oattr.is_dir:
+                            id_to_dirnode_set(id_to_dirnode, oattr.id, (oattr.name, oattr.parent_id))
+                    if normalize_attr is not None:
+                        attr = normalize_attr(attr)
+                    if ensure_file is None or ensure_file ^ oattr.is_dir:
+                        yield Yield(attr)
+    if with_ancestors or with_path:
+        return ensure_path(
+            client, 
+            run_gen_step_iter(gen_step, async_), # type: ignore
+            with_ancestors=with_ancestors, 
+            with_path=with_path, 
+            escape=escape, 
+            id_to_dirnode=id_to_dirnode, 
+            path_already=True, 
+            app=app, 
+            async_=async_, # type: ignore
+            **request_kwargs, 
+        )
     return run_gen_step_iter(gen_step, async_)
 
 
@@ -2316,6 +2299,7 @@ def share_iter_files(
     with_root: bool = True, 
     with_path: bool = False, 
     cooldown: float = 0, 
+    max_workers: None | int = 0, 
     app: str = "android", 
     *, 
     async_: Literal[False] = False, 
@@ -2333,6 +2317,7 @@ def share_iter_files(
     with_root: bool = True, 
     with_path: bool = False, 
     cooldown: float = 0, 
+    max_workers: None | int = 0, 
     app: str = "android", 
     *, 
     async_: Literal[True], 
@@ -2349,6 +2334,7 @@ def share_iter_files(
     with_root: bool = True, 
     with_path: bool = False, 
     cooldown: float = 0, 
+    max_workers: None | int = 0, 
     app: str = "android", 
     *, 
     async_: Literal[False, True] = False, 
@@ -2369,6 +2355,7 @@ def share_iter_files(
     :param with_root: 相对路径 "relpath" 是否从根目录开始，如果为 False，则从次一级开始
     :param with_path: 是否输出完整路径 "path"
     :param cooldown: 冷却时间，单位为秒
+    :param max_workers: 最大并发数，如果为 None 或 < 0 则自动确定，如果为 0 则单工作者惰性执行
     :param app: 使用指定 app（设备）的接口
     :param async_: 是否异步
     :param request_kwargs: 其它请求参数
@@ -2389,19 +2376,84 @@ def share_iter_files(
         cid = cast(int, cid["id"])
     if isinstance(client, (str, PathLike)):
         client = P115Client(client)
+    payload = cast(dict, share_extract_payload(share_code))
+    if receive_code:
+        payload["receive_code"] = receive_code
+    if id_to_dirnode is None:
+        id_to_dirnode = ID_TO_DIRNODE_CACHE[payload["share_code"]]
     if app in ("", "web", "desktop", "aps"):
         share_downlist: Callable = client.share_downlist
     else:
         share_downlist = partial(client.share_downlist_app, app=app)
-    def gen_step():
-        nonlocal id_to_dirnode
-        payload = cast(dict, share_extract_payload(share_code))
-        if receive_code:
-            payload["receive_code"] = receive_code
-        if id_to_dirnode is None:
-            id_to_dirnode = ID_TO_DIRNODE_CACHE[payload["share_code"]]
-        def load_cid_snap_first(cid: int, reldir: str = "", dir: str = ""):
-            payload["cid"] = cid
+    if cooldown > 0:
+        share_downlist = call_sleep(share_downlist, duration=cooldown, async_=async_)
+    top_id = cid
+    @as_gen_step(async_=async_)
+    def load_cid_snap_first(payload: dict, submit, /):
+        cid: int = payload.get("cid", top_id)
+        reldir: str = payload.get("reldir", "")
+        dir: str = payload.get("dir", "")
+        if reldir:
+            reldir += "/"
+        if dir:
+            dir += "/"
+        elif not cid:
+            dir = "/"
+        elif with_path:
+            from .attr import share_get_path
+            dir = yield share_get_path(
+                client, 
+                payload["share_code"], 
+                payload.get("receive_code", ""), 
+                cid, 
+                escape=escape, 
+                id_to_dirnode=id_to_dirnode, 
+                async_=async_, 
+                **request_kwargs, 
+            )
+            dir += "/"
+        items = yield collect(share_iterdir(
+            client, 
+            **payload, 
+            id_to_dirnode=id_to_dirnode, 
+            cooldown=cooldown, 
+            app=app, 
+            async_=async_, 
+            **request_kwargs, 
+        ))
+        for attr in items:
+            name = attr["name"]
+            if escape is not None:
+                name = escape(name)
+            if attr.get("is_dir"):
+                submit({
+                    **payload, 
+                    "cid": attr["id"], 
+                    "reldir": reldir+name, 
+                    "dir": dir+name if with_path else "", 
+                })
+            else:
+                attr["relpath"] = reldir + name
+                if with_path:
+                    attr["path"] = dir + name
+        return items
+    @as_gen_step(async_=async_)
+    def load_cid(payload: dict, submit, /):
+        resp = yield share_downlist(
+            payload, 
+            async_=async_, 
+            **request_kwargs, 
+        )
+        if resp.get("errno") == 4100030:
+            return load_cid_snap_first(payload, submit)
+        else:
+            check_response(resp)
+            cid: int = payload.get("cid", top_id)
+            reldir: str = payload.get("reldir", "")
+            dir: str = payload.get("dir", "")
+            start_index = 0
+            if top_id != cid or not with_root:
+                start_index = len(resp["data"]["name"]) + 1
             if reldir:
                 reldir += "/"
             if dir:
@@ -2421,96 +2473,50 @@ def share_iter_files(
                     **request_kwargs, 
                 )
                 dir += "/"
-            with with_iter_next(share_iterdir(
-                client, 
-                **payload, 
-                id_to_dirnode=id_to_dirnode, 
-                cooldown=cooldown, 
-                app=app, 
-                async_=async_, 
-                **request_kwargs, 
-            )) as get_next:
-                while True:
-                    attr = yield get_next()
-                    name = attr["name"]
+            items: list[dict] = []
+            add = items.append
+            for info in resp["data"]["list"]:
+                fid, _, hash = info["fid"].partition("_")
+                attr: dict = {"id": int(fid), "is_dir": False}
+                if hash:
+                    attr["hash"] = hash
+                if "fn" in info:
+                    attr["size"] = int(info["si"])
+                    attr["name"] = name = info["fn"]
+                    reldir2 = info["pt"]
+                    if start_index:
+                        reldir2 = reldir2[start_index:]
+                    if escape is None:
+                        if reldir2:
+                            reldir2 += "/"
+                        relpath2 = reldir2 + name
+                    else:
+                        relpath2 = "/".join(map(escape, (*reldir2.split("/"), name)))
+                    attr["relpath"] = reldir + relpath2
+                    if with_path:
+                        attr["path"] = dir + relpath2
+                else:
+                    reldir2 = info["pt"]
+                    if start_index:
+                        reldir2 = reldir2[start_index:]
                     if escape is not None:
-                        name = escape(name)
-                    if attr.get("is_dir"):
-                        yield from load_cid(attr["id"], reldir+name, dir + name if with_path else "")
-                    else:
-                        attr["relpath"] = reldir + name
-                        if with_path:
-                            attr["path"] = dir + name
-                        yield Yield(attr)
-        top_id = cid
-        def load_cid(cid: int, reldir: str = "", dir: str = ""):
-            payload["cid"] = cid
-            resp = yield share_downlist(
-                payload, 
-                async_=async_, 
-                **request_kwargs, 
-            )
-            if resp.get("errno") == 4100030:
-                yield from load_cid_snap_first(cid, reldir, dir)
-            else:
-                check_response(resp)
-                start_index = 0
-                if top_id != cid or not with_root:
-                    start_index = len(resp["data"]["name"]) + 1
-                if reldir:
-                    reldir += "/"
-                if dir:
-                    dir += "/"
-                elif not cid:
-                    dir = "/"
-                elif with_path:
-                    from .attr import share_get_path
-                    dir = yield share_get_path(
-                        client, 
-                        payload["share_code"], 
-                        payload.get("receive_code", ""), 
-                        cid, 
-                        escape=escape, 
-                        id_to_dirnode=id_to_dirnode, 
-                        async_=async_, 
-                        **request_kwargs, 
-                    )
-                    dir += "/"
-                for info in resp["data"]["list"]:
-                    fid, _, hash = info["fid"].partition("_")
-                    attr: dict = {"id": int(fid), "is_dir": False}
-                    if hash:
-                        attr["hash"] = hash
-                    if "fn" in info:
-                        attr["size"] = int(info["si"])
-                        attr["name"] = name = info["fn"]
-                        reldir2 = info["pt"]
-                        if start_index:
-                            reldir2 = reldir2[start_index:]
-                        if escape is None:
-                            if reldir2:
-                                reldir2 += "/"
-                            relpath2 = reldir2 + name
-                        else:
-                            relpath2 = "/".join(map(escape, (*reldir2.split("/"), name)))
-                        attr["relpath"] = reldir + relpath2
-                        if with_path:
-                            attr["path"] = dir + relpath2
-                    else:
-                        reldir2 = info["pt"]
-                        if start_index:
-                            reldir2 = reldir2[start_index:]
-                        if escape is not None:
-                            reldir2 = "/".join(map(escape, reldir2.split("/")))
-                        attr["reldir"] = reldir + reldir2
-                        if with_path:
-                            attr["dir"] = dir + reldir2
-                    yield Yield(attr)
-        if cid:
-            yield from load_cid(cid)
-        else:
-            yield from load_cid_snap_first(cid)
-    return run_gen_step_iter(gen_step, async_)
+                        reldir2 = "/".join(map(escape, reldir2.split("/")))
+                    attr["reldir"] = reldir + reldir2
+                    if with_path:
+                        attr["dir"] = dir + reldir2
+                add(attr)
+            return items
+    payload["cid"] = cid
+    return chain_from_iterable(
+        conmap(
+            load_cid if cid else load_cid_snap_first, 
+            (payload,), 
+            with_submit=True, 
+            max_workers=max_workers, 
+            async_=async_, 
+        ), 
+        async_=async_, 
+    )
 
 
 @overload

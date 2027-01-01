@@ -3,7 +3,7 @@
 
 __all__ = [
     "get_url", "get_pic_url", "get_m3u8_urls", "get_sub_url", "get_sub_urls", 
-    "iter_urls", "iter_urls_for_subtitles", "download_file", "get_remaining_open_count", 
+    "iter_urls", "iter_urls_for_subtitles", "download_file", 
 ]
 __doc__ = "这个模块提供了一些和下载有关的函数"
 
@@ -23,7 +23,6 @@ from re import compile as re_compile
 from string import ascii_uppercase, hexdigits
 from types import EllipsisType
 from typing import cast, overload, Any, Final, Literal
-from urllib.request import urlopen, Request
 from uuid import uuid4
 
 from argtools import argcount
@@ -359,6 +358,8 @@ def get_url(
                     is_custom_pickcode = True
             else:
                 raise ValueError(f"As the `share_id` is not 0, please provide a valid `pickcode`: {value!r}")
+            if attr.get("is_collect"):
+                type = "file"
             if not type:
                 if not share_id and "name" not in attr:
                     if is_open:
@@ -384,9 +385,13 @@ def get_url(
                     if attr.get("is_dir"):
                         throw(errno.EISDIR, attr)
                     size = attr["size"]
-                type = type_of_attr(attr)
+                if attr.get("is_collect"):
+                    type = "file"
+                else:
+                    type = type_of_attr(attr)
             elif isinstance(type, str):
                 type = type.lower()
+            file_deleted = False
             try:
                 match try_parse_int(type):
                     case 1 | "doc" | "document":
@@ -440,9 +445,14 @@ def get_url(
                                 pass
                             elif url := (yield from fetch_pic_url(attr)):
                                 return url
+            except FileNotFoundError:
+                file_deleted = True
+                app = "os_windows"
             except (P115FileTooBig, P115InvalidArgumentError):
                 pass
             if app or is_open:
+                if file_deleted and (is_open or app not in ("os_windows", "os_mac", "os_linux", "windows", "mac", "linux")):
+                    throw(errno.ENOENT, value)
                 if ensure_without_cookie_header and not is_open and app in ("", "web", "desktop", "aps", "web2", "video"):
                     app = "web"
                     if not share_id and (is_custom_pickcode or not(0 <= size <= 1024 * 1024 * 200)):
@@ -482,6 +492,8 @@ def get_url(
                         **request_kwargs, 
                     )
                 except P115AccessError as e:
+                    if file_deleted:
+                        throw(errno.ENOENT, value)
                     if is_custom_pickcode or size < 0:
                         if share_id:
                             if not(0 <= size <= 1024 * 1024 * 200):
@@ -1318,85 +1330,5 @@ def download_file(
             return TaskResultTuple(False, e)
         else:
             return TaskResultTuple(True)
-    return run_gen_step(gen_step, async_)
-
-
-@overload
-def get_remaining_open_count(
-    client: str | PathLike | P115Client | P115OpenClient, 
-    app: str = "android", 
-    *, 
-    async_: Literal[False] = False, 
-    **request_kwargs, 
-) -> int:
-    ...
-@overload
-def get_remaining_open_count(
-    client: str | PathLike | P115Client | P115OpenClient, 
-    app: str = "android", 
-    *, 
-    async_: Literal[True], 
-    **request_kwargs, 
-) -> Coroutine[Any, Any, int]:
-    ...
-def get_remaining_open_count(
-    client: str | PathLike | P115Client | P115OpenClient, 
-    app: str = "android", 
-    *, 
-    async_: Literal[False, True] = False, 
-    **request_kwargs, 
-) -> int | Coroutine[Any, Any, int]:
-    """获取剩余的可打开下载链接数
-
-    .. note::
-        假设总数是 n，通常总数是 10，偶尔会调整，如果已经有 m 个被打开的链接，则返回的数字是 n-m
-
-    :param client: 115 客户端或 cookies
-    :param app: 使用指定 app（设备）的接口
-    :param async_: 是否异步
-    :param request_kwargs: 其它请求参数
-
-    :return: 个数
-    """
-    if isinstance(client, (str, PathLike)):
-        client = P115Client(client)
-    get_url = client.download_url
-    def gen_step():
-        cache: list = []
-        add_to_cache = cache.append
-        try:
-            if not isinstance(client, P115Client) or app == "open":
-                it: Iterator[dict] | AsyncIterator[dict] = iter_files(
-                    client, 
-                    normalize_attr=normalize_attr_simple, 
-                    id_to_dirnode=..., 
-                    app=app, 
-                    async_=async_, # type: ignore
-                    **request_kwargs, 
-                )
-            else:
-                it = iter_download_nodes(
-                    client, 
-                    app=app, 
-                    async_=async_, 
-                    **request_kwargs, 
-                )
-            with with_iter_next(it) as get_next:
-                while True:
-                    attr = yield get_next()
-                    try:
-                        url = yield get_url(attr["pickcode"], app=app, async_=async_)
-                    except FileNotFoundError:
-                        continue
-                    request = Request(url, headers={"user-agent": ""})
-                    if async_:
-                        file = yield to_thread(urlopen, request)
-                    else:
-                        file = urlopen(request)
-                    add_to_cache(file)
-        finally:
-            for f in cache:
-                f.close()
-            return len(cache)
     return run_gen_step(gen_step, async_)
 
